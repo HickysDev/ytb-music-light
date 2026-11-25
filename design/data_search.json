@@ -1,0 +1,264 @@
+{
+ "query": "coldplay",
+ "top": {
+  "title": "Coldplay",
+  "sub": "Coldplay",
+  "img": "https://lh3.googleusercontent.com/IOKuXtp8PCQ_Fc-vaRKm3sKIXBxFV51gZheLTH5br-YGnWHFQf_Jywcuk7wbprYRoEbQyS_XZY6-nMJX=w400-h400-l90-rj",
+  "type": "artist",
+  "subs": "454 mi"
+ },
+ "songs": [
+  {
+   "title": "Paradise",
+   "artist": "Coldplay",
+   "album": "Mylo Xyloto",
+   "dur": "4:39",
+   "img": "https://yt3.googleusercontent.com/wDdtE24i-mKhZhDATvHnQnKrCn9KoTaTCqD7RQZemc_K3J7bZUFL0fMZNlCUwxdkytgJfxCkV6yTKFye5g=w120-h120-l90-rj"
+  },
+  {
+   "title": "Adventure of a Lifetime",
+   "artist": "Coldplay",
+   "album": "A Head Full of Dreams",
+   "dur": "4:24",
+   "img": "https://yt3.googleusercontent.com/xe9bE6n-eibnXPIlc-UEemlqsMMcz-S100IjrclFeaKrw1ATP9rbPrNy9jLA1zA02Zc-3YAFROuNEFKA=w120-h120-l90-rj"
+  },
+  {
+   "title": "Yellow",
+   "artist": "Coldplay",
+   "album": "Parachutes",
+   "dur": "4:27",
+   "img": "https://yt3.googleusercontent.com/7RK5kFu8RjjulsxsPCJ55wmJLchKaaIRAYih0ldj--RGbnOOdA0U2vmLWyVfjPW82nR-Dwm2r8PhEi61=w120-h120-l90-rj"
+  },
+  {
+   "title": "Clocks",
+   "artist": "Coldplay",
+   "album": "A Rush of Blood to the Head",
+   "dur": "5:08",
+   "img": "https://yt3.googleusercontent.com/-5tnsyG-BDCZj2gipRW710kLtHWPDVmlvt2BMwJ4StWqrfMxRUYvLsirYPClRDg1qnDU3avAgVn66eS20A=w120-h120-l90-rj"
+  },
+  {
+   "title": "Something Just Like This",
+   "artist": "The Chainsmokers, Coldplay",
+   "album": "Something Just Like This",
+   "dur": "4:08",
+   "img": "https://yt3.googleusercontent.com/4EoLt224zwxiPt7RIL9HgXF2VTEpUxiJxOf3X6MBChiyN24z1fUCRgX6cBGKtlN6yTYdu885qref3X02=w120-h120-l90-rj"
+  },
+  {
+   "title": "A Sky Full of Stars",
+   "artist": "Coldplay",
+   "album": "Ghost Stories",
+   "dur": "4:28",
+   "img": "https://yt3.googleusercontent.com/FrPId047QbNpFZfEtUJQDTC2-MGkgo4JPzasmIkdvFLjbQGNppcmRdOFXo6c3swTP_iP-ozTXhu8OBRSOw=w120-h120-l90-rj"
+  },
+  {
+   "title": "Hymn for the Weekend",
+   "artist": "Coldplay",
+   "album": "A Head Full of Dreams",
+   "dur": "4:19",
+   "img": "https://yt3.googleusercontent.com/xe9bE6n-eibnXPIlc-UEemlqsMMcz-S100IjrclFeaKrw1ATP9rbPrNy9jLA1zA02Zc-3YAFROuNEFKA=w120-h120-l90-rj"
+  },
+  {
+   "title": "Politik",
+   "artist": "Coldplay",
+   "album": "A Rush of Blood to the Head",
+   "dur": "5:19",
+   "img": "https://yt3.googleusercontent.com/-5tnsyG-BDCZj2gipRW710kLtHWPDVmlvt2BMwJ4StWqrfMxRUYvLsirYPClRDg1qnDU3avAgVn66eS20A=w120-h120-l90-rj"
+  }
+ ],
+ "albums": [
+  {
+   "title": "Parachutes",
+   "sub": "Album • 2000 • Coldplay",
+   "img": "https://yt3.googleusercontent.com/7RK5kFu8RjjulsxsPCJ55wmJLchKaaIRAYih0ldj--RGbnOOdA0U2vmLWyVfjPW82nR-Dwm2r8PhEi61=w400-h400-l90-rj",
+   "type": "album"
+  },
+  {
+   "title": "X&Y",
+   "sub": "Album • 2005 • Coldplay",
+   "img": "https://yt3.googleusercontent.com/5A8HNW2FmsutZWsPRyXGvaGKt1bAPmNm4HUnwzlceEZ4Nv52oGSIpnxXn8TZlFXCASRzBwfoSBrkaKTV=w400-h400-l90-rj",
+   "type": "album"
+  },
+  {
+   "title": "A Head Full of Dreams",
+   "sub": "Album • 2015 • Coldplay",
+   "img": "https://yt3.googleusercontent.com/xe9bE6n-eibnXPIlc-UEemlqsMMcz-S100IjrclFeaKrw1ATP9rbPrNy9jLA1zA02Zc-3YAFROuNEFKA=w400-h400-l90-rj",
+   "type": "album"
+  },
+  {
+   "title": "A Rush of Blood to the Head",
+   "sub": "Album • 2002 • Coldplay",
+   "img": "https://yt3.googleusercontent.com/-5tnsyG-BDCZj2gipRW710kLtHWPDVmlvt2BMwJ4StWqrfMxRUYvLsirYPClRDg1qnDU3avAgVn66eS20A=w400-h400-l90-rj",
+   "type": "album"
+  },
+  {
+   "title": "Something Just Like This",
+   "sub": "Single • 2017 • The Chainsmokers, Coldplay",
+   "img": "https://yt3.googleusercontent.com/4EoLt224zwxiPt7RIL9HgXF2VTEpUxiJxOf3X6MBChiyN24z1fUCRgX6cBGKtlN6yTYdu885qref3X02=w400-h400-l90-rj",
+   "type": "album"
+  },
+  {
+   "title": "Higher Power",
+   "sub": "Single • 2021 • Coldplay",
+   "img": "https://yt3.googleusercontent.com/cFDdg_OKSUtpyoQZIYCOEOO15fPYbViUHFb1ulQtjewn2c1pHARg2dZsGsY30Qnl-faMPicfHoqZl4I5=w400-h400-l90-rj",
+   "type": "album"
+  },
+  {
+   "title": "Ghost Stories",
+   "sub": "Album • 2014 • Coldplay",
+   "img": "https://yt3.googleusercontent.com/FrPId047QbNpFZfEtUJQDTC2-MGkgo4JPzasmIkdvFLjbQGNppcmRdOFXo6c3swTP_iP-ozTXhu8OBRSOw=w400-h400-l90-rj",
+   "type": "album"
+  },
+  {
+   "title": "True Love",
+   "sub": "Single • 2000 • Coldplay",
+   "img": "https://yt3.googleusercontent.com/9NeTIFM7HwBhm2wDLtO9sgcozYG3mAJrm8cupShSHgu8LcZSYWrYIb-z4XXlzfJa1mrNxPvlr89Cjdl-CA=w400-h400-l90-rj",
+   "type": "album"
+  }
+ ],
+ "artists": [
+  {
+   "title": "Coldplay",
+   "sub": "",
+   "img": "https://lh3.googleusercontent.com/IOKuXtp8PCQ_Fc-vaRKm3sKIXBxFV51gZheLTH5br-YGnWHFQf_Jywcuk7wbprYRoEbQyS_XZY6-nMJX=w300-h300-l90-rj",
+   "type": "artist"
+  },
+  {
+   "title": "Avicii",
+   "sub": "",
+   "img": "https://lh3.googleusercontent.com/CFlmN6hRwg_ZrfjPNhjoLli0dNBJ4iSNoxXDGBmWC7C5ZjQ0xw4GWqIqI91ePd_62y2VMu74SGM8GfM=w300-h300-l90-rj",
+   "type": "artist"
+  },
+  {
+   "title": "The Chainsmokers",
+   "sub": "",
+   "img": "https://yt3.googleusercontent.com/lnS98DJyMN4CYk6a4FQhdVuNYu8c6N7dlcJ0bNjJbbPUEqgPzvLl8l2vjID0OvIXcuGvbLrpf9dC9CXv=w300-h300-l90-rj",
+   "type": "artist"
+  },
+  {
+   "title": "Ed Sheeran",
+   "sub": "",
+   "img": "https://lh3.googleusercontent.com/jQoBIAS6JjFGpcqQY1M_Mh3AasOvFENCdVRxkgax1a0K6qiq7AgE3MbJ6Jtt-Jndcarvoawmrg66KTny=w300-h300-l90-rj",
+   "type": "artist"
+  },
+  {
+   "title": "Rihanna",
+   "sub": "",
+   "img": "https://lh3.googleusercontent.com/tLzIJPsFe-q93Y_erAUU_hDIyXCgCrYJ0C-S4DmMurqfB9LJ_PNFpTPA41k-dVMB6ODgc4-1nF1cOp6c=w300-h300-l90-rj",
+   "type": "artist"
+  }
+ ],
+ "playlists": [
+  {
+   "title": "As Melhores | Coldplay",
+   "sub": "Alessandro Santos Martins",
+   "img": "https://yt3.googleusercontent.com/qzkXbAmYwKr5AY41cQ8nxIj4aAFLqqqveiByzb27dKkE5TgXszxoYZPxvpGKmrgj7goLVPa4a3g=s576",
+   "type": "playlist"
+  },
+  {
+   "title": "Coldplay - Greatest Hits",
+   "sub": "koricoman",
+   "img": "https://yt3.ggpht.com/zujrUoKdaIhmWzMx17iTroDl7c7T15zszIKuNLJq-JlpiF3QerZO9NjQNFyizazAKkRyN5_BEq0=s576",
+   "type": "playlist"
+  },
+  {
+   "title": "Coldplay - Greatest Hits (Full Album, Super Collection)",
+   "sub": "Hits & Best Songs Playlist ",
+   "img": "https://yt3.googleusercontent.com/JyCFwLjPpOWAyhx9mtPaD92Phz-MyWLGT9O1wegAuhyQr00XDqgGotLx9xzAVBtEGAq7AMmx9vOt=s576",
+   "type": "playlist"
+  },
+  {
+   "title": "Coldplay - Live from Japan",
+   "sub": "TomaLaBananas",
+   "img": "https://i.ytimg.com/vi/GbWan0ip1GA/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3nwAVC3ZK-xmxJ9aYIirutB3YaFug",
+   "type": "playlist"
+  },
+  {
+   "title": "Coldplay Greatest Hits",
+   "sub": "Mike Green",
+   "img": "https://yt3.ggpht.com/8CU_U25QldVFQIk0hVHBNvFtga6bqQ-xtYdagkwhxIqXz-9ANJPwWLo34KTUGxjB0Sg6P_NBRVI=s576",
+   "type": "playlist"
+  },
+  {
+   "title": "Coldplay Playlist: Acoustic Performances",
+   "sub": "beigecamouflage",
+   "img": "https://i.ytimg.com/vi/8ZFCeiVEEcc/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mA5bCWV5nx3LUZJTYEhxrvA6Kl_g",
+   "type": "playlist"
+  },
+  {
+   "title": "Coldplay Sydney 2003",
+   "sub": "Bedge ZOOBC",
+   "img": "https://yt3.ggpht.com/VFDvFqIIEG8B9xMYGDqCDITl7UtojVtTqqpMygrmt_6JOWZTzIkjY18RVsqX5QhppdIqXJxgslE=s576",
+   "type": "playlist"
+  },
+  {
+   "title": "◽◽ Rare Coldplay Songs",
+   "sub": "Pink Raven",
+   "img": "https://yt3.ggpht.com/Iz5rntAssh3KXfXuQozNoFRIZwPf78pBh59aXhRzgY75vlYYd18LDFrptcaYBgF7vijuNTKLxg=s576",
+   "type": "playlist"
+  }
+ ],
+ "videos": [
+  {
+   "title": "Trouble",
+   "sub": "Coldplay",
+   "img": "https://i.ytimg.com/vi/kcASPx3-HuI/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mD32FLMGPfrgzBGO6rGartDx7dtg",
+   "type": "video"
+  },
+  {
+   "title": "Something Just Like This (Live at the BRITs)",
+   "sub": "The Chainsmokers, Coldplay",
+   "img": "https://i.ytimg.com/vi/4u6bWs-ZG0o/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3nYRVk_3UvoGhUN7T3EXdwUv5SG9Q",
+   "type": "video"
+  },
+  {
+   "title": "Best of Coldplay ♡ [Coldplay Concert Setlist]",
+   "sub": "𝓯𝓪𝓷 𝓮𝓭𝓲𝓽𝓼",
+   "img": "https://i.ytimg.com/vi/cIGd8gm_pYE/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3m2vDWMqcM9xH-QDcVyNKTJCUeIbg",
+   "type": "video"
+  },
+  {
+   "title": "Talk",
+   "sub": "Coldplay",
+   "img": "https://i.ytimg.com/vi/EH9meoWmAOM/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3lFMVt3ButCinGrTNZMEhcSYaDzig",
+   "type": "video"
+  },
+  {
+   "title": "Ink",
+   "sub": "Coldplay",
+   "img": "https://i.ytimg.com/vi/gKM15TaKLUI/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kek_YuVXdtYFHzP9gESrmrVn8BSQ",
+   "type": "video"
+  },
+  {
+   "title": "Higher Power",
+   "sub": "Coldplay",
+   "img": "https://i.ytimg.com/vi/3lfnR7OhZY8/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mhEK-pQM4kojsNiw026MHUnHFcdw",
+   "type": "video"
+  }
+ ],
+ "podcasts": [
+  {
+   "title": "Podcast Episode #001: \"Songs That Heal - Fix You by Coldplay",
+   "sub": "",
+   "img": "https://i.ytimg.com/pl_c/PL4uzpfMGUjMT5q6akJ2UOI5ASB2WqgNEH/studio_square_thumbnail.jpg?sqp=CPCNktgG-oaymwEKCKAEEKAEIABIWqLzl_8DBgjDxrS4Bg&rs=AMzJL3n5mAboviyNhL48irBbAVui-nBYpA",
+   "type": "podcast"
+  },
+  {
+   "title": "US tech CEO resigns after Coldplay concert embrace goes viral",
+   "sub": "",
+   "img": "https://i.ytimg.com/pl_c/PLUIj56ezEvv2s1iClbYGwCSzCIDcWllj1/studio_square_thumbnail.jpg?sqp=CPCNktgG-oaymwEKCKAEEKAEIABIWqLzl_8DBgjap_jDBg&rs=AMzJL3k5jGLZHyEpf56XhFGFfbyPUF3wXA",
+   "type": "podcast"
+  },
+  {
+   "title": "Coldplay Replay",
+   "sub": "",
+   "img": "https://i.ytimg.com/pl_c/PLTgHR5IQ5hgrSS3Q2z7fEg0RtavKXbu0o/studio_square_thumbnail.jpg?sqp=CPCNktgG-oaymwEKCKAEEKAEIABIWqLzl_8DBgjU_9GgBg&rs=AMzJL3n8fqj8yht5zX8KgNyLLqORuoh9vw",
+   "type": "podcast"
+  },
+  {
+   "title": "Weekly Coldplay",
+   "sub": "",
+   "img": "https://i.ytimg.com/podcasts_artwork/PLxcdXhdnTS98KS0shJPt2aVAcUejYzFH9/rss_feed_ingested.jpg?sqp=CPCNktgG-oaymwEKCKAEEKAEIABIWg&rs=AMzJL3mr0wYfLGaXElFc_2-69JWewKT0-g",
+   "type": "podcast"
+  }
+ ]
+}

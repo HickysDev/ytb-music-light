@@ -1,0 +1,302 @@
+{
+ "moods": [
+  "Clima alegre",
+  "Em trânsito",
+  "Energia",
+  "Festa",
+  "Foco",
+  "Games",
+  "Hanukkah",
+  "Músicas para relaxar",
+  "Natal",
+  "Romance",
+  "Sono",
+  "Treino",
+  "Triste",
+  "África",
+  "Árabe",
+  "Axé",
+  "Blues",
+  "Country",
+  "Dance e eletrônico",
+  "Datas especiais",
+  "Décadas",
+  "Família",
+  "Forró",
+  "Funk"
+ ],
+ "genres": [
+  "África",
+  "Árabe",
+  "Axé",
+  "Blues",
+  "Country",
+  "Dance e eletrônico",
+  "Datas especiais",
+  "Décadas",
+  "Família",
+  "Forró",
+  "Funk",
+  "Gospel",
+  "Hip-hop",
+  "Índia / Bollywood",
+  "J-Pop",
+  "Jazz"
+ ],
+ "releases": [
+  {
+   "title": "Oh, Quão Lindo Esse Nome É (Ao Vivo)",
+   "sub": "Single • Bruna Karla",
+   "img": "https://yt3.googleusercontent.com/Kdr2p0761d8GljqGvp35NgBeWTtRu948jBbNqACoiTic3ZZs6C5HHy57lzgD-R-gVNuEa5qYuIr-wqIREw=w400-h400-l90-rj"
+  },
+  {
+   "title": "LAGUM EM TODO LUGAR",
+   "sub": "Álbum • Lagum",
+   "img": "https://yt3.googleusercontent.com/qXguRVXeFHdf097FQlLdXXSALoMxRpBI7R1IBzkeYU55a4NQpDpVsnT4Q6FAdrGOMoESKS4n-LCkxx4=w400-h400-l90-rj"
+  },
+  {
+   "title": "Tranquilize",
+   "sub": "EP • Planta e Raiz",
+   "img": "https://yt3.googleusercontent.com/IvbkQ6ReGrSwycmU-YoKbAIoKciLP_wogZjbsHA332B5nwUyY1q4aw5OIm7mDVGB1AC-WLMHzH46Y4iI-g=w400-h400-l90-rj"
+  },
+  {
+   "title": "Depois do Prazer",
+   "sub": "Single • Zezé Di Camargo, Alexandre Pires",
+   "img": "https://yt3.googleusercontent.com/BEyK-L0xyzoA673fkv9xgBHBb2l7fNQfSuvUOVAWOsBiVbrL4IX4WtCvh0c4xMVxt9j76xdjoRiy7S2r=w400-h400-l90-rj"
+  },
+  {
+   "title": "Quando Lembro de Todos os Momentos",
+   "sub": "Single • FERNANDO JUNIOR",
+   "img": "https://yt3.googleusercontent.com/Q4o38L8Yz73tBHZZJtNYp6PwdKh8oHmgUPGXwCjriP1cfJA6Uc-zjNK-eqzXD1Wc0TD_5IQCsjaPWv--=w400-h400-l90-rj"
+  },
+  {
+   "title": "Manuscritos, Capítulo II",
+   "sub": "Álbum • Marília Mendonça",
+   "img": "https://yt3.googleusercontent.com/KaVZ19sVKaaujZssAbi_qf1xli2_Gbr8z5BRx7ff0usLl7z1__z5_ptMlHt_lIvVxJeSSg_iJfWL1vp0=w400-h400-l90-rj"
+  },
+  {
+   "title": "AMOR DA MINHA VIDA / ME AMA",
+   "sub": "Single • Julliany Souza, Diante do Trono, Isaque",
+   "img": "https://yt3.googleusercontent.com/Df_Gn23fob4R1qMo1G92BcGZjKi1ve1eJnoI8GYPaydNVWR3E6Xz87axxnHaIZQLKcrSZN0ku3jqJXl5=w400-h400-l90-rj"
+  },
+  {
+   "title": "Ilha do Arrocha (Ao Vivo)",
+   "sub": "Álbum • Netto Brito",
+   "img": "https://yt3.googleusercontent.com/VbvnEPrTVEzCTtTA1Yg6TG4cRSnj7y-FsMZcD2CclyMrcOx4RknLjNOGvAUjjCdyZoZI7nL_nrRTFtqq=w400-h400-l90-rj"
+  },
+  {
+   "title": "Simone Mendes - Modão & Sofrência",
+   "sub": "Álbum • Simone Mendes",
+   "img": "https://yt3.googleusercontent.com/ceZjfRrdyaWBWQUC9jbfUxRqQr41zuERtP4YNvsmZzblkcFKacUXORcxoXUmx0a5R-eB1Btgr5lS5_8=w400-h400-l90-rj"
+  },
+  {
+   "title": "Chama no Bregão 2 | Vol. 3 (Ao Vivo)",
+   "sub": "Álbum • Raphaela Santos",
+   "img": "https://yt3.googleusercontent.com/rHg77kM11Ofh-Z9-ODn7GS4phi2jAOvDFioR5qT9krOT3mgw62Q5UwL1HbroTsHN-FC6BnJ9Z_-OmN0=w400-h400-l90-rj"
+  }
+ ],
+ "trending": [
+  {
+   "title": "Ai Bebê",
+   "artist": "Zé Felipe, Felipe Amorim",
+   "img": "https://i.ytimg.com/vi/eI6VB4HOWt8/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3ltSnq_-6CtNJJU9niEdx8-CXyiHg"
+  },
+  {
+   "title": "Oh, Quão Lindo Esse Nome É (Ao Vivo)",
+   "artist": "Bruna Karla",
+   "img": "https://i.ytimg.com/vi/syT__AJIm7E/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3le5DocC4Lvwq_xGQqbgxTBGr6yEw"
+  },
+  {
+   "title": "Você Vai Ver / Jejum De Amor (Ao Vivo Em Caruaru)",
+   "artist": "Naiara Azevedo, Maiara & Maraisa",
+   "img": "https://i.ytimg.com/vi/wqn3za2Ze24/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kNQv5zDEZpEihIiF_0SJHyKzgRCQ"
+  },
+  {
+   "title": "Mentes Tão Bem (Ao Vivo)",
+   "artist": "Natanzinho Lima, Jonas Esticado",
+   "img": "https://i.ytimg.com/vi/36hNu-d0kRM/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3nE6vv6KBiHxwPTv75r4qdOE0MYbw"
+  },
+  {
+   "title": "HOLLYWOOD (Ao Vivo)",
+   "artist": "Luan Pereira",
+   "img": "https://i.ytimg.com/vi/Ze0yT4CqlOk/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mS_-OzkM4ridVUqK2qfgzWh0mjsQ"
+  },
+  {
+   "title": "Eu Me Rendo (Ao Vivo)",
+   "artist": "Felipe e Rodrigo",
+   "img": "https://i.ytimg.com/vi/izDBFPw7JHg/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3m8cCeWcBjzlBJGkzCxrUoIvFgXWA"
+  },
+  {
+   "title": "Saudade / Ligação Urbana (Ao Vivo)",
+   "artist": "Edson & Hudson, Humberto & Ronaldo",
+   "img": "https://i.ytimg.com/vi/PUt-UccV2TI/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mfdyoaLCeTMyYB2KtQ5RwG46fbJA"
+  },
+  {
+   "title": "Simaria - Tô Bem (Ao Vivo)",
+   "artist": "Simaria",
+   "img": "https://i.ytimg.com/vi/64zUH9ef7ns/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3lcwihQbwaFfhPmVB-bsKI0k2R8lg"
+  },
+  {
+   "title": "O Que Falta Em Você Sou Eu",
+   "artist": "Marília Mendonça",
+   "img": "https://yt3.googleusercontent.com/KaVZ19sVKaaujZssAbi_qf1xli2_Gbr8z5BRx7ff0usLl7z1__z5_ptMlHt_lIvVxJeSSg_iJfWL1vp0=w120-h120-l90-rj"
+  },
+  {
+   "title": "Disfarça / Duvido / Dividido (Ao Vivo)",
+   "artist": "Thiago Soares",
+   "img": "https://i.ytimg.com/vi/Kr-9c0j222E/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mKMg0NPWxq2J3f0n-rbxnCDS2j7g"
+  }
+ ],
+ "artists": [
+  {
+   "title": "Henrique & Juliano",
+   "sub": "17,7 mi inscritos",
+   "img": "https://lh3.googleusercontent.com/FkRYhIqHJj-8HFPeA6V_vqVIWTFoAh7LMWbZtDHl9TozaTXK3TLqrUJaCHFgn4Rryz7I5c5g5wFUmmtf=w300-h300-l90-rj",
+   "rank": "1",
+   "trend": "neutral"
+  },
+  {
+   "title": "MC Ryan SP",
+   "sub": "1,93 mi inscritos",
+   "img": "https://yt3.googleusercontent.com/_cEioY7yfolIcxq0g-A2lOsua2k5GsHfbVvA96Bv7yrxhLdszVddVFWkonTT7C26vzSJGSmImilQSsU=w300-h300-l90-rj",
+   "rank": "2",
+   "trend": "neutral"
+  },
+  {
+   "title": "Felipe e Rodrigo",
+   "sub": "646 mil inscritos",
+   "img": "https://yt3.googleusercontent.com/OLRBfVj3Y7nB8v1HPZIBXrM_wg5Zxg5apJFsMo2wowLLMP1-1nsgvB0Zre59o4cIRpy7bG852KNyYQ=w300-h300-l90-rj",
+   "rank": "3",
+   "trend": "up"
+  },
+  {
+   "title": "Zé Vaqueiro",
+   "sub": "6 mi inscritos",
+   "img": "https://yt3.googleusercontent.com/v5o3uKx6P9su-ffGrQRMd608YFbVSWelHPqbQWzU9omnEhQhvHPvdcZTmFvzXD-Eiw7z4C5AJGFm_n8=w300-h300-l90-rj",
+   "rank": "4",
+   "trend": "up"
+  },
+  {
+   "title": "Netto Brito",
+   "sub": "1,11 mi inscritos",
+   "img": "https://lh3.googleusercontent.com/h6sTF1hy0i8ThxmgYpGjtwHWjrWjwXrA8AtpOBztfKM9GXhKY_YuMpN4AVKGuEW7-glJqGKtG_GRkpuG=w300-h300-l90-rj",
+   "rank": "5",
+   "trend": "down"
+  },
+  {
+   "title": "Natanzinho Lima",
+   "sub": "2,15 mi inscritos",
+   "img": "https://yt3.googleusercontent.com/DCKF37enCyKiZ5ZGZh3psUV77G9ogrcg9JhoVQn1nNmGTJI_ySJPGcsBZrbzwxQ_dUoQ0ho8b3zYq20=w300-h300-l90-rj",
+   "rank": "6",
+   "trend": "up"
+  },
+  {
+   "title": "Marília Mendonça",
+   "sub": "27,7 mi inscritos",
+   "img": "https://yt3.googleusercontent.com/DHC4m9MMWSFa_phIDlrkVAO62CuY97hupCwvoFnkMtKUsR2GOacQ7ee2khndxl7m96v2EihORHFLFi4=w300-h300-l90-rj",
+   "rank": "7",
+   "trend": "down"
+  },
+  {
+   "title": "MC MENO K",
+   "sub": "1,06 mi inscritos",
+   "img": "https://yt3.googleusercontent.com/Wg6rn31XzvstPgYSF8jbFMMxmy0sngJeslH8a14livec28XoQjzrskMmH8FhOLvOK89cVSXv-A=w300-h300-l90-rj",
+   "rank": "8",
+   "trend": "neutral"
+  },
+  {
+   "title": "MC IG",
+   "sub": "1,61 mi inscritos",
+   "img": "https://lh3.googleusercontent.com/cpsDdub4TZOQuQZRGGqThcDyFDGEIf5y0Was4f4A-rffbIjPgcbM4y7lVwRFRHnj52IHfqCm6yDwWw=w300-h300-l90-rj",
+   "rank": "9",
+   "trend": "up"
+  },
+  {
+   "title": "Zé Neto & Cristiano",
+   "sub": "16,3 mi inscritos",
+   "img": "https://yt3.googleusercontent.com/VkdpL4LySi4KDWEoWX78ECrsizWBDCuYW0Tr93cWM36YpxRBiuhC247ch2rvzbd12vlhJ23qzK4S1NI=w300-h300-l90-rj",
+   "rank": "10",
+   "trend": "down"
+  }
+ ],
+ "episodes": [
+  {
+   "title": "TRUMP PERDEU A PACIÊNCIA COM O LULA E MIROU O CANHÃO CONTRA O BRASIL: O AGRO VAI PAGAR O PREÇO!!",
+   "sub": "SAIBA AGORA ANTES QUE SEJA TARDE",
+   "img": "https://i.ytimg.com/vi/LeYloY_aVbI/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kiP_z6fiha68Q255oSzfABNg6xrg",
+   "dur": "1 h 13 min"
+  },
+  {
+   "title": "DE LESTE A OESTE - 20/11/2026 | CRISTÃOS SOB PERSEGUIÇÃO - UMA TRAGÉDIA DE MILHÕES",
+   "sub": "DE LESTE A OESTE",
+   "img": "https://i.ytimg.com/vi/f3dHER8bOVU/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mDoyuWox12wS3hQ_YWnyrf49v08A",
+   "dur": "2 h 6 min"
+  },
+  {
+   "title": "PASSE ESPIRITUAL PARA DORMIR | Limpeza Energética Profunda, Proteção e Paz Interior",
+   "sub": "PARA OUVIR DORMINDO",
+   "img": "https://i.ytimg.com/vi/Re8xXOARTUg/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kdbBMVDUN6uy6UGg95ieSw-q8BUg",
+   "dur": "3 h 32 min"
+  },
+  {
+   "title": "GTA 6 É TUDO ISSO MESMO? - #FGN #255",
+   "sub": "FLOW GAMES NEWS",
+   "img": "https://i.ytimg.com/vi/0qCrSKaBvC0/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kNQeZmOoGiUE3LIkIH1UG8PmnXqw",
+   "dur": "3 h 47 min"
+  },
+  {
+   "title": "ORAÇÃO MILAGROSA para DORMIR em PAZ e RÁPIDO - Música Calmante para a MADRUGADA",
+   "sub": "► DORMIR",
+   "img": "https://i.ytimg.com/vi/69sGJxOizeg/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3nhCSN1iR5iJpy2kGBw0IUjJkii3Q",
+   "dur": "3 h 3 min"
+  },
+  {
+   "title": "ORAÇÃO MAIS PODEROSA PARA DORMIR RÁPIDO E EM PAZ - Oração do Salmo 91 na Madrugada",
+   "sub": "ORAÇÃO PARA DORMIR",
+   "img": "https://i.ytimg.com/vi/Jd2o-okEKd0/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3lDaR13h1Ad5d91h2b3msVVn6nlWQ",
+   "dur": "3 h 8 min"
+  }
+ ],
+ "videos": [
+  {
+   "title": "SUNRISE & SUNSETS",
+   "sub": "EJ Ross",
+   "img": "https://i.ytimg.com/vi/sBJz4CG9hWQ/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3ktKI7HuEoI3JSOP8H_VBHpC6fzJA"
+  },
+  {
+   "title": "Now And Then",
+   "sub": "The Beatles",
+   "img": "https://i.ytimg.com/vi/Opxhh9Oh3rg/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3nGGby-4v5fKsXhunGVo-ExaRx-mg"
+  },
+  {
+   "title": "Livin Slow (Official Music Video)",
+   "sub": "longleggss",
+   "img": "https://i.ytimg.com/vi/Wy5H0oeWtSE/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mQHPahd8pbxisXj41cxP5ptydjmA"
+  },
+  {
+   "title": "LUA POR LUA",
+   "sub": "Murillo e LT no Beat, Hariel MC",
+   "img": "https://i.ytimg.com/vi/U7oaYvNsC8k/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kXuR-SSIGD3D2FzvM1bxrTtkiOFQ"
+  },
+  {
+   "title": "Só Vai Saber (Ao Vivo)",
+   "sub": "Lauana Prado, Lucas Lucco",
+   "img": "https://i.ytimg.com/vi/IA1bqiKSv_o/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mwERlwn3rw_pfEF2kO-cpe4oQc2g"
+  },
+  {
+   "title": "Feather",
+   "sub": "Sabrina Carpenter",
+   "img": "https://i.ytimg.com/vi/kLbn61Z4LDI/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3ll-y7nJLeLJcO2Rda_hQoeaeJRPg"
+  },
+  {
+   "title": "Standing Next to You",
+   "sub": "Jung Kook",
+   "img": "https://i.ytimg.com/vi/UNo0TG9LwwI/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3l5q2_ogVqVwEiFlVM10FRACty60w"
+  },
+  {
+   "title": "Aceito Seu Jogo (Ao Vivo)",
+   "sub": "Mumuzinho, Thais Macedo",
+   "img": "https://i.ytimg.com/vi/IMGtQ7W2Au4/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3k7nxpaHq5q8j9EmIguRtaT4pcpgw"
+  }
+ ]
+}
