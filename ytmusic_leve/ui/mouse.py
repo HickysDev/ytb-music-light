@@ -9,6 +9,9 @@
 """
 from __future__ import annotations
 
+import time
+import weakref
+
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QCursor, QEnterEvent, QHoverEvent
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QApplication,
@@ -17,6 +20,48 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractScro
                                QStyleFactory, QTabBar, QWidget)
 
 CLICKABLE = (QAbstractButton, QTabBar, QComboBox, QAbstractSlider)
+
+# última entrada do usuário (roda, clique, tecla; mover o mouse não conta): a troca de tema espera ele parar
+_last_input = 0.0
+_last_move = 0.0
+_last_pos = None
+_listeners: list = []  # weakref.WeakMethod
+
+
+def idle_for(include_move: bool = False) -> float:
+    """Segundos desde a última roda/clique/tecla. include_move: conta também o cursor ter mudado de lugar desde a
+    consulta anterior (o Qt só entrega MouseMove a widgets com tracking; quem pergunta isto consulta a cada ~200 ms)."""
+    global _last_move, _last_pos
+    now = time.monotonic()
+    if not include_move:
+        return now - _last_input
+    pos = QCursor.pos()
+    if pos != _last_pos:
+        _last_pos, _last_move = pos, now
+    return now - max(_last_input, _last_move)
+
+
+def on_input(method):
+    """method() a cada entrada (no máx. uma vez a cada 30 ms; o mesmo evento passa por vários widgets)."""
+    _listeners.append(weakref.WeakMethod(method))
+
+
+def _note_input():
+    global _last_input
+    now = time.monotonic()
+    quiet = now - _last_input >= 0.03
+    _last_input = now
+    if not quiet:
+        return
+    for ref in list(_listeners):
+        fn = ref()
+        try:
+            if fn is None:
+                raise RuntimeError
+            fn()
+        except RuntimeError:  # dono destruído
+            if ref in _listeners:
+                _listeners.remove(ref)
 
 
 def rehover():
@@ -70,6 +115,7 @@ class MouseBehavior(QObject):
                     and not obj.testAttribute(Qt.WidgetAttribute.WA_SetCursor)):
                 obj.setCursor(Qt.CursorShape.PointingHandCursor)
         elif t == QEvent.Type.Wheel:
+            _note_input()
             self._t1.start()
             self._t2.start()
             if (isinstance(obj, QAbstractSlider) and not isinstance(obj, QScrollBar)
@@ -77,10 +123,13 @@ class MouseBehavior(QObject):
                 area = obj.parentWidget()  # não mexe no valor: a roda rola a página em volta
                 while area is not None and not isinstance(area, QAbstractScrollArea):
                     area = area.parentWidget()
-                if area is not None:
-                    QCoreApplication.sendEvent(area.verticalScrollBar(), ev)
+                if area is not None:  # pelo viewport: passa pela rolagem suave, se a área tiver
+                    QCoreApplication.sendEvent(area.viewport(), ev)
                 return True
+        elif t == QEvent.Type.KeyPress:
+            _note_input()
         elif t == QEvent.Type.MouseButtonPress and isinstance(obj, QWidget):
+            _note_input()
             b = ev.button()
             if b in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton):
                 win = obj.window()
@@ -102,9 +151,8 @@ class _Style(QProxyStyle):
 
 def install(app: QApplication) -> MouseBehavior:
     """Chamar antes de criar janelas (o cursor de mão é aplicado no polish de cada widget)."""
-    base = QStyleFactory.create(app.style().name())  # instância nova: o estilo atual é do app
-    if base is not None:
-        app.setStyle(_Style(base))
+    # Sem QProxyStyle: o Qt consultava o styleHint em Python ~4000x/s (cada widget desenhado), ~5% de CPU
+    # contínuo. O clique que pula para o ponto ficou no próprio slider (widgets.JumpSlider).
     f = MouseBehavior(app)
     app.installEventFilter(f)
     return f

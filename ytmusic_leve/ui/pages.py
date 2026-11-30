@@ -1,12 +1,12 @@
 """Páginas da área central. Cada página é criada a cada navegação (o histórico guarda só a rota)."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from .. import images
-from ..models import (Track, artists_of, best_thumb, item_kind, make_track, subtitle_of, tracks_from)
+from ..models import (Track, artists_of, best_thumb, item_kind, kind_label, make_track, parse_duration, release_kind, subtitle_of, tracks_from)
 from .widgets import Card, Carousel, ClickLabel, FilterBar, FlowLayout, TrackList, placeholder
 
 SEARCH_FILTERS = [
@@ -31,6 +31,163 @@ def episode_tracks(pod, browse_id=None):
     return eps
 
 
+class _Cover(QWidget):
+    """Cobre a página enquanto ela carrega e é montada (com o esqueleto por cima depois de 150 ms). O conteúdo é
+    montado inteiro por baixo e aparece de uma vez, num fade — em vez de as seções irem surgindo uma a uma."""
+
+    def __init__(self, page):
+        vp = page.viewport()
+        super().__init__(vp)
+        self.page = page
+        self.skel = None
+        self._opaque()
+        self.setGeometry(vp.rect())
+        vp.installEventFilter(self)  # acompanha o tamanho
+        self.raise_()
+        self.show()
+
+    def _opaque(self):
+        # o QSS "QScrollArea > QWidget > QWidget { background: transparent }" casa com a capa e zera isto no polish
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+
+    def event(self, e):
+        from PySide6.QtCore import QEvent
+        r = super().event(e)
+        if e.type() in (QEvent.Type.Polish, QEvent.Type.StyleChange, QEvent.Type.Show):
+            self._opaque()
+        return r
+
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if ev.type() == QEvent.Type.Resize:
+            self.setGeometry(obj.rect())
+        return False
+
+    def resizeEvent(self, e):
+        self._place_skeleton()
+
+    def show_skeleton(self, kind):
+        from .motion import SkeletonView
+        self.skel = SkeletonView(kind)
+        self.skel.setParent(self)
+        self._place_skeleton()
+        self.skel.show()
+        return self.skel
+
+    def _place_skeleton(self):
+        if self.skel is not None:
+            m = self.page.lay.contentsMargins()
+            self.skel.setGeometry(m.left(), m.top(), max(0, self.width() - m.left() - m.right()),
+                                  self.skel.minimumHeight())
+
+    def paintEvent(self, e):
+        from PySide6.QtGui import QColor, QPainter
+        p = QPainter(self)
+        w = self.parentWidget()
+        while w is not None and not hasattr(w, "paint_under"):
+            w = w.parentWidget()
+        if w is not None:
+            w.paint_under(p, self, e.rect())
+        else:
+            p.fillRect(e.rect(), QColor("#1A150E"))
+        p.end()
+
+    def finish(self, fade: bool):
+        try:
+            self.parentWidget().removeEventFilter(self)
+        except (RuntimeError, AttributeError):
+            pass
+        if fade:
+            from . import motion
+            motion.fade_out_snapshot(self, 240)
+        self.hide()
+        self.deleteLater()
+
+
+def _is_wide(item) -> bool:
+    th = item.get("thumbnails") or item.get("thumbnail") or []
+    t = th[-1] if th and isinstance(th[-1], dict) else {}
+    return (t.get("height") or 0) > 0 and (t.get("width") or 0) / t["height"] >= 1.5
+
+
+class ClampLabel(QLabel):
+    """Texto em no máximo N linhas, cortado com "…" pela largura real (refeito ao redimensionar)."""
+
+    def __init__(self, text: str, lines: int = 2):
+        super().__init__()
+        self.full, self.lines = text, lines
+        self.setWordWrap(True)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
+    def _fit(self):
+        from PySide6.QtCore import QRect
+        self.ensurePolished()
+        fm = self.fontMetrics()
+        w = max(50, self.width())
+        limit = self.lines * fm.lineSpacing() + 2
+        flags = int(Qt.TextFlag.TextWordWrap)
+
+        def fits(s):
+            return fm.boundingRect(QRect(0, 0, w, 10_000), flags, s).height() <= limit
+        if fits(self.full):
+            text = self.full
+        else:
+            lo, hi = 1, len(self.full)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if fits(self.full[:mid].rstrip() + "…"):
+                    lo = mid
+                else:
+                    hi = mid - 1
+            text = self.full[:lo].rstrip() + "…"
+        if text != self.text():
+            self.setText(text)
+        self.setFixedHeight(min(limit, fm.boundingRect(QRect(0, 0, w, 10_000), flags, text).height() + 2))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit()
+
+
+class TwoColumns(QWidget):
+    """Duas listas lado a lado; abaixo de MIN_W de largura, uma embaixo da outra (janela estreita)."""
+    MIN_W = 880
+
+    def __init__(self, left: QWidget, right: QWidget):
+        super().__init__()
+        from PySide6.QtWidgets import QBoxLayout
+        self.box = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(24)
+        self.box.addWidget(left, 1, Qt.AlignmentFlag.AlignTop)
+        self.box.addWidget(right, 1, Qt.AlignmentFlag.AlignTop)
+        self.cols = (left, right)
+        self._fit()
+
+    def resizeEvent(self, e):
+        from PySide6.QtWidgets import QBoxLayout
+        d = QBoxLayout.Direction.LeftToRight if self.width() >= self.MIN_W else QBoxLayout.Direction.TopToBottom
+        if self.box.direction() != d:
+            self.box.setSpacing(24 if d == QBoxLayout.Direction.LeftToRight else 0)
+            self.box.setDirection(d)
+            self._fit()
+        super().resizeEvent(e)
+
+    def _fit(self):
+        """Altura fixa = a das listas (lado a lado: a maior; uma embaixo da outra: a soma) — o layout da página
+        não pode espremer (cortava a última linha)."""
+        from PySide6.QtWidgets import QBoxLayout
+        hs = [w.height() if w.maximumHeight() == w.minimumHeight() else w.sizeHint().height() for w in self.cols]
+        if self.box.direction() == QBoxLayout.Direction.LeftToRight:
+            self.setFixedHeight(max(hs))
+        else:
+            self.setFixedHeight(sum(hs) + self.box.spacing())
+
+
 class BasePage(QScrollArea):
     route: tuple = ()
     skeleton_kind = "shelves"  # formato do esqueleto: "shelves" (prateleiras) ou "list" (cabeçalho + linhas)
@@ -46,6 +203,8 @@ class BasePage(QScrollArea):
         self.lay.setSpacing(14)
         self.lay.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.setWidget(self.body)
+        from .smooth_scroll import attach
+        self.smooth = attach(self)  # roda do mouse suave
         self.status = QLabel("Carregando…")
         self.status.setObjectName("muted")
         self.lay.addWidget(self.status)
@@ -55,53 +214,135 @@ class BasePage(QScrollArea):
     def load(self):
         raise NotImplementedError
 
-    def fetch(self, fn, *args, on_ok):
+    def progressive(self, steps, done=None, first=1):
+        """Monta a página aos poucos: os primeiros passos na hora e o resto um por volta do loop de eventos,
+        para a tela não congelar enquanto dezenas de cards são criados. Em testes (dispatcher síncrono) monta
+        tudo de uma vez. Para sozinha se a página for destruída (navegou para outra)."""
+        from PySide6.QtCore import QTimer
+        from .. import dispatcher
+        steps = list(steps)
+        if dispatcher.init().sync:
+            for step in steps:
+                step()
+            if done:
+                done()
+            return
+
+        def run(i):
+            try:
+                self.objectName()  # página destruída: RuntimeError
+            except RuntimeError:
+                return
+            if i >= len(steps):
+                self._building = False
+                self._reveal()
+                self.ctx.after_page_built(self)  # destaque da faixa tocando, card tocando etc. nas seções novas
+                if done:
+                    done()
+                return
+            steps[i]()
+            i += 1
+            if getattr(self, "_cover", None) is not None or getattr(self.ctx, "_splash", None) is not None:
+                import time  # coberta (capa ou tela de abertura): lotes maiores, menos relayouts — ninguém vê ainda
+                t0 = time.perf_counter()
+                while i < len(steps) and time.perf_counter() - t0 < 0.12:
+                    steps[i]()
+                    i += 1
+            QTimer.singleShot(0, lambda: run(i))
+        self._building = True  # a tela de abertura espera a página ficar completa
+        for step in steps[:first]:
+            step()
+        QTimer.singleShot(0, lambda: run(first))
+
+    def _cache_key(self, fn, args, cache):
+        """(chave, nome do dado) para guardar/achar o resultado, ou (None, None) se este pedido não é cacheável."""
+        if cache is not None:
+            return cache
+        owner = getattr(fn, "__self__", None)
+        if owner is not None and owner is getattr(self.ctx, "api", object()):
+            return (fn.__name__, args), fn.__name__
+        return None, None
+
+    def fetch(self, fn, *args, on_ok, cache=None):
+        pc = getattr(self.ctx, "page_cache", None)
+        key, name = self._cache_key(fn, args, cache) if pc is not None else (None, None)
+        if key is not None:
+            hit = pc.get(key, name)
+            if hit is not None:  # já visitada há pouco: monta na hora, sem esqueleto nem internet
+                self._from_cache = True
+                ns = getattr(self.ctx, "nav_stats", None)
+                if ns is not None:
+                    ns.mark_cached(self)
+                self._wrap(on_ok)(hit)
+                return
+            inner = on_ok
+
+            def on_ok(res, inner=inner, key=key, name=name):  # noqa: F811
+                pc.put(key, name, res)
+                inner(res)
+
         def err(e):
             self._end_skeleton()
             self.ctx.handle_error(e, quiet=True)
             self.show_error(e)
+            failed = getattr(self.ctx, "page_failed", None)
+            if failed:
+                failed(self)
         self._arm_skeleton()
         self.ctx.run(self, fn, *args, on_ok=self._wrap(on_ok), on_err=err)
 
     def _wrap(self, fn):
         def inner(res):
-            shown = self._end_skeleton()
+            self._stop_skeleton_timer()
             self.status.hide()
             fn(res)
+            if not getattr(self, "_building", False):  # montou tudo de uma vez; senão, revela no fim do progressive
+                self._reveal()
             self.ctx.after_page_built(self)
-            if shown:  # demorou: o conteúdo entra com fade (resposta rápida aparece direto, sem piscar)
-                from . import motion
-                motion.fade_in(self, 220)  # a página (QScrollArea) = só a área visível; barato
         return inner
+
+    def _reveal(self):
+        """Conteúdo pronto: a capa some num fade (sem fade se a tela de abertura ainda cobre a janela)."""
+        cover = getattr(self, "_cover", None)
+        self._cover = self._skel = None
+        if cover is not None:
+            try:
+                cover.finish(fade=getattr(self.ctx, "_splash", None) is None)
+            except RuntimeError:
+                pass
 
     # ---- esqueleto de carregamento ----
     def _arm_skeleton(self):
         from PySide6.QtCore import QTimer
         self.status.hide()
-        if getattr(self, "_skel", None) is not None or getattr(self, "_skel_timer", None) is not None:
+        if getattr(self, "_cover", None) is not None:
             return
+        self._cover = _Cover(self)  # cobre já (sem esqueleto): resposta rápida não chega a mostrar blocos
         t = QTimer(self, singleShot=True, interval=150)
         t.timeout.connect(self._show_skeleton)
         t.start()
         self._skel_timer = t
 
     def _show_skeleton(self):
-        from .motion import SkeletonView
         self._skel_timer = None
-        self._skel = SkeletonView(self.skeleton_kind)
-        self.lay.addWidget(self._skel)
+        cover = getattr(self, "_cover", None)
+        if cover is not None:
+            self._skel = cover.show_skeleton(self.skeleton_kind)
 
-    def _end_skeleton(self) -> bool:
+    def _stop_skeleton_timer(self):
         t = getattr(self, "_skel_timer", None)
         if t is not None:
             t.stop()
             self._skel_timer = None
-        sk = getattr(self, "_skel", None)
-        self._skel = None
-        if sk is None:
+
+    def _end_skeleton(self) -> bool:
+        """Erro: tira a capa na hora (a mensagem de erro aparece)."""
+        self._stop_skeleton_timer()
+        cover = getattr(self, "_cover", None)
+        self._cover = self._skel = None
+        if cover is None:
             return False
-        sk.hide()
-        sk.deleteLater()
+        cover.finish(fade=False)
         return True
 
     def show_error(self, e):
@@ -145,15 +386,48 @@ class BasePage(QScrollArea):
         if kind == "artist" and not item.get("title"):
             arts = artists_of(item)
             title = item.get("artist") or (arts[0]["name"] if arts else title)
-        c = Card(title, subtitle_of(item), item.get("thumbnails") or item.get("thumbnail") or [], size, circle,
+        live = bool(item.get("isLive"))
+        sub = subtitle_of(item)
+        episode = item.get("videoType") == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" or item.get("resultType") == "episode"
+        progress = None
+        if episode:  # "Continuar ouvindo": onde parei (do YouTube; sem ele, o progresso salvo aqui)
+            ptxt = item.get("progressText") if item.get("progress") else None  # sem progresso o texto é só a duração
+            sub = " • ".join(x for x in (ptxt or item.get("date"), item.get("duration")) if x)
+            progress = item.get("progress")
+            dur = parse_duration(item.get("duration"))
+            local = getattr(self.ctx.ctl, "ep_progress", {}).get(item.get("videoId") or "")
+            if progress is None and local and dur:
+                progress = int(local / 10 / dur)
+            elif progress and dur and not local and progress < 97 and hasattr(self.ctx.ctl, "ep_progress"):
+                self.ctx.ctl.ep_progress[item["videoId"]] = int(dur * 1000 * progress / 100)  # retoma de lá
+        if live:  # estação ao vivo: "Rádio · Artista" + faixa "AO VIVO" na capa
+            sub = " · ".join(x for x in ("Rádio", ", ".join(a["name"] for a in artists_of(item) if a.get("name"))) if x)
+        c = Card(title, sub, item.get("thumbnails") or item.get("thumbnail") or [], size, circle,
                  playable=kind in ("track", "album", "playlist", "artist", "podcast"),
-                 has_menu=kind in ("track", "album", "playlist"))  # os tipos que item_menu cobre
-        c.clicked.connect(lambda it=item: self.ctx.open_item(it))
+                 has_menu=kind in ("track", "album", "playlist", "artist", "podcast"), live=live,  # os tipos que item_menu cobre
+                 release=release_kind(item), wide=bool(item.get("wide")) if live else ((episode or kind == "track") and (bool(item.get("wide")) or _is_wide(item))),
+                 progress=progress if episode else None,
+                 kind=None if live else kind_label(item),
+                 count_of=(_id, self.ctx.api) if kind == "album" and _id and hasattr(self.ctx, "api") else None)
+        if live and item.get("wide"):
+            c.clicked.connect(lambda it=item: self._watch_video(it))  # transmissão em vídeo: abre o vídeo
+        else:
+            c.clicked.connect(lambda it=item: self.ctx.open_item(it))
+            if kind in ("artist", "album", "playlist", "podcast") and _id and hasattr(self.ctx, "prefetch_page"):
+                c.dwell.connect(lambda k=kind, i=_id: self.ctx.prefetch_page(k, i))
         c.menu.connect(lambda pos, it=item: self.ctx.item_menu(it, pos))
-        c.play_clicked.connect(lambda it=item: self.ctx.play_item(it))
+        c.key = self.ctx.recent_key(_id) if _id else ""
+        c.play_clicked.connect(lambda it=item, c=c: self.ctx.ctl.toggle() if c.is_now else self.ctx.play_item(it))
         return c
 
-    def carousel(self, items, size=160) -> Carousel | None:
+    def carousel(self, items, size=160) -> QWidget | None:
+        from .widgets import VideoMosaic, is_video_row
+        if is_video_row(items):  # só vídeos: destaque grande + mosaico (não cards quadrados)
+            mo = VideoMosaic(items)
+            mo.open_item.connect(self.ctx.open_item)
+            mo.watch_item.connect(self._watch_video)
+            mo.menu_item.connect(lambda it, pos: self.ctx.item_menu(it, pos))
+            return mo
         car = Carousel()
         n = 0
         for it in items or []:
@@ -162,6 +436,15 @@ class BasePage(QScrollArea):
                 car.add(c)
                 n += 1
         return car if n else None
+
+    def _watch_video(self, item):
+        """"Assistir": toca o vídeo e abre o Tocando agora já no modo Vídeo."""
+        self.ctx.play_item(item)
+        ctl = self.ctx.ctl
+        if hasattr(ctl, "set_video_mode"):
+            ctl.set_video_mode(True)
+        if not self.ctx.now_playing_visible():
+            self.ctx.toggle_now_playing()
 
     def grid(self, items, size=160) -> QWidget | None:
         w = QWidget()
@@ -249,26 +532,72 @@ class BasePage(QScrollArea):
                 col.addWidget(lb)
         if extra:
             col.addWidget(extra)
-        brow = QHBoxLayout()
-        for i, spec in enumerate(buttons):
-            if isinstance(spec, QPushButton):
-                brow.addWidget(spec)
-                continue
-            label, fn = spec
-            b = QPushButton(label)
-            b.setObjectName("primary" if i == 0 else "ghost")
-            b.clicked.connect(lambda _checked=False, fn=fn: fn())
-            brow.addWidget(b)
-        brow.addStretch(1)
         col.addSpacing(6)
-        col.addLayout(brow)
+        col.addLayout(self.action_row(buttons))
         row.addLayout(col, 1)
         if holder is not None:
             row.setContentsMargins(24, 24, 24, 22)
             holder.setLayout(row)
             self.lay.addWidget(holder)
         else:
-            self.lay.addLayout(row)
+            box = QWidget()  # altura fixa: com pouco conteúdo na página a sobra ia para dentro do cabeçalho
+            box.setLayout(row)
+            row.setContentsMargins(0, 0, 0, 0)
+            box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            self.lay.addWidget(box)
+
+    # ações do cabeçalho em ícones: ▶ e 🔀 grandes; rádio, fila e salvar pequenos; o resto no ⋯
+    BIG = {"Tocar": "play", "Tocar o mais recente": "play", "Aleatório": "shuffle"}
+    MINI = {"Rádio": "radio", "Adicionar à fila": "queueadd"}
+
+    def action_row(self, buttons) -> QHBoxLayout:
+        from .widgets import icon
+        from .style import MUTED
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        bigs, minis, texts, overflow = [], [], [], []
+
+        def icon_button(label, name, kind, fn, color):
+            b = QPushButton()
+            b.setObjectName(kind)
+            b.setIcon(icon(name, 24 if kind != "hdmini" else 18, color))
+            b.setIconSize(QSize(24, 24) if kind != "hdmini" else QSize(18, 18))
+            b.setToolTip(label)
+            b.setAccessibleName(label)
+            b.clicked.connect(lambda _checked=False, fn=fn: fn())
+            return b
+        for spec in buttons:
+            if isinstance(spec, QPushButton):
+                (minis if spec.property("icon_toggle") else texts).append(spec)
+                continue
+            label, fn = spec
+            if label in self.BIG:
+                play = self.BIG[label] == "play"
+                bigs.append(icon_button(label, self.BIG[label], "hdplay" if play else "hdalt", fn,
+                                        "#1A150E" if play else "#F6EFE3"))
+            elif label in self.MINI:
+                minis.append(icon_button(label, self.MINI[label], "hdmini", fn, MUTED))
+            else:
+                overflow.append((label, fn))
+        if overflow:  # Editar, Excluir…: menu "Mais opções"
+            def open_menu(_checked=False, items=tuple(overflow)):
+                from PySide6.QtWidgets import QMenu
+                m = QMenu(self)
+                for label, fn in items:
+                    m.addAction(label, fn)
+                self.ctx.exec_menu(m, more.mapToGlobal(QPoint(0, more.height())))
+            more = icon_button("Mais opções", "more", "hdmini", lambda: None, MUTED)
+            more.clicked.disconnect()
+            more.clicked.connect(open_menu)
+            minis.append(more)
+        for b in bigs:
+            row.addWidget(b)
+        if bigs and minis:
+            row.addSpacing(8)
+        for b in minis + texts:
+            row.addWidget(b)
+        row.addStretch(1)
+        return row
 
     def artist_links(self, arts: list[dict], prefix: str = "") -> QWidget:
         w = QWidget()
@@ -283,7 +612,8 @@ class BasePage(QScrollArea):
             lb = ClickLabel(a["name"] + ("," if i < len(arts) - 1 else "")) if a.get("id") else QLabel(a["name"])
             lb.setStyleSheet("font-weight:600")
             if a.get("id"):
-                lb.clicked.connect(lambda aid=a["id"]: self.ctx.navigate("artist", aid))
+                lb.clicked.connect(lambda aid=a["id"]: self.ctx.navigate(
+                    "podcast" if str(aid).startswith("MPSP") else "artist", aid))
             h.addWidget(lb)
         h.addStretch(1)
         return w
@@ -462,24 +792,103 @@ def greeting(name=None, hour=None) -> str:
     return f"{base}, {name}" if name else base
 
 
+HOME_SECTIONS = 40  # tudo o que o YouTube Music mostra no Início (hoje ~14 seções; o limite só evita excesso)
+
+
 class HomePage(BasePage):
     def load(self):
         self.title = self.h1(greeting(getattr(self.ctx, "user_name", None)))
-        self.fetch(self.ctx.api.home, 8, on_ok=self.build)
+        ctl, api = self.ctx.ctl, self.ctx.api
+        meta0 = getattr(ctl, "ep_meta", {})
+
+        def bad(v):  # sem dados, ou com autor de canal (UC…) em vez do podcast (MPSP…): link do artista quebrava
+            arts = (meta0.get(v) or {}).get("a") or []
+            return v not in meta0 or not any(str(a.get("id") or "").startswith("MPSP") for a in arts)
+        missing = [v for v in reversed(list(getattr(ctl, "ep_progress", {}))) if bad(v)][:30]
+        cur = ctl.current.track if getattr(ctl, "current", None) else None
+        if cur is not None and cur.is_episode and not any(str(a.get("id") or "").startswith("MPSP") for a in cur.artists or [])                 and cur.video_id not in missing:
+            missing.insert(0, cur.video_id)  # o que está tocando agora também
+
+        def load():  # na thread: Início + dados dos episódios começados antes de existir ep_meta
+            meta = {}
+            for vid in missing:
+                try:  # get_episode: título, duração, capa e o autor com o id do PODCAST
+                    m = api.episode_meta(vid)
+                    if m:
+                        meta[vid] = m
+                except Exception:  # noqa: BLE001 - sem rede/erro: tenta na próxima abertura
+                    pass
+            return api.home(HOME_SECTIONS), meta
+
+        def done(res):
+            home, meta = res
+            if hasattr(ctl, "update_episode_meta"):
+                fixed = ctl.update_episode_meta(meta)
+                cur = ctl.current.track if getattr(ctl, "current", None) else None
+                if cur is not None and cur.video_id in fixed:  # o link do podcast na barra passa a abrir certo
+                    for w in (getattr(getattr(self.ctx, "bar", None), "artist", None),
+                              getattr(getattr(self.ctx, "now_playing", None), "sub", None)):
+                        if w is not None:
+                            w.set_track(cur)
+            self.build(home)
+        self.fetch(load, on_ok=done, cache=(("home", bool(self.ctx.logged_in), HOME_SECTIONS), "home"))
 
     def set_name(self, name):
         self.title.setText(greeting(name))
 
+    def _started(self, it) -> bool:
+        """Episódio que eu de fato comecei (progresso do YouTube ou salvo aqui) e não terminei."""
+        p = it.get("progress") or 0
+        local = getattr(self.ctx.ctl, "ep_progress", {}).get(it.get("videoId") or "")
+        return (0 < p < 98) or bool(local)
+
+    def _merge_local_episodes(self, sections):
+        """Junta os episódios começados AQUI no "Continuar ouvindo" (o YouTube só sabe dos que ouvi lá);
+        sem a seção do YouTube, cria uma logo depois da primeira."""
+        fn = getattr(self.ctx.ctl, "started_episodes", None)
+        local = fn() if fn else []
+        if not local:
+            return sections
+        sections = list(sections or [])
+
+        def is_eps(sec):
+            c = [x for x in sec.get("contents") or [] if isinstance(x, dict)]
+            return bool(c) and all(x.get("videoType") == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" for x in c)
+        idx = next((i for i, s in enumerate(sections) if is_eps(s)), None)
+        if idx is None:
+            sections.insert(min(1, len(sections)), {"title": "Continuar ouvindo", "contents": local})
+            return sections
+        sec = dict(sections[idx])
+        mine = {x["videoId"] for x in local}
+        sec["contents"] = local + [x for x in sec.get("contents") or [] if isinstance(x, dict) and x.get("videoId") not in mine]
+        sections[idx] = sec
+        return sections
+
     def build(self, sections):
-        for sec in sections or []:
+        sections = self._merge_local_episodes(sections)
+
+        def step(sec):
             contents = sec.get("contents") or []
+            eps = [c for c in contents if isinstance(c, dict)
+                   and c.get("videoType") == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"]
+            if contents and len(eps) == len(contents):  # "Continuar ouvindo": só o que comecei e não terminei
+                contents = [c for c in eps if self._started(c)]
+                if not contents:
+                    return
             title = sec.get("title") or ""
             if is_track_section(contents):
-                self.section(title, self.track_list(tracks_from(contents[:12]), mode="radio"))
+                tr = tracks_from(contents[:12])
+                if len(tr) >= 6:  # duas colunas: a seção não fica tão alta
+                    half = (len(tr) + 1) // 2
+                    self.section(title, TwoColumns(self.track_list(tr[:half], mode="radio"),
+                                                   self.track_list(tr[half:], mode="radio")))
+                else:
+                    self.section(title, self.track_list(tr, mode="radio"))
             else:
                 car = self.carousel(contents)
                 if car:
                     self.section(title, car)
+        self.progressive([lambda s=sec: step(s) for sec in sections or []])
         if not sections:
             self.status.setText("Nada por aqui.")
             self.status.show()
@@ -506,34 +915,47 @@ class ExplorePage(BasePage):
             more.clicked.connect(lambda: self.ctx.navigate("moods"))
             fl.addWidget(more)
             self.lay.addWidget(w)
-        nr = self.carousel(ex.get("new_releases"))
-        if nr:
-            self.section("Novos álbuns e singles", nr)
-        trending = (ex.get("trending") or {})
-        tr = tracks_from(trending.get("items"))
-        if tr:
-            pid = trending.get("playlist")
-            self.section("Em alta", RankList(self, tr[:10]),
-                         more=(lambda: self.ctx.navigate("playlist", pid)) if pid else None)
-        ep = tracks_from(ex.get("top_episodes"))
-        if ep:
-            self.section("Principais episódios de podcast", self.track_list(ep[:10], mode="list"))
-        nv = self.carousel(ex.get("new_videos"))
-        if nv:
-            self.section("Novos videoclipes", nv)
-        self.fetch(self.ctx.api.charts, self.ctx.api.location, on_ok=self.build_charts)
+        def new_releases():
+            nr = self.carousel(ex.get("new_releases"))
+            if nr:
+                self.section("Novos álbuns e singles", nr)
+
+        def trending():
+            t = (ex.get("trending") or {})
+            tr = tracks_from(t.get("items"))
+            if tr:
+                pid = t.get("playlist")
+                self.section("Em alta", RankList(self, tr[:10]),
+                             more=(lambda: self.ctx.navigate("playlist", pid)) if pid else None)
+
+        def episodes():
+            ep = tracks_from(ex.get("top_episodes"))
+            if ep:
+                self.section("Principais episódios de podcast", self.track_list(ep[:10], mode="list"))
+
+        def videos():
+            nv = self.carousel(ex.get("new_videos"))
+            if nv:
+                self.section("Novos videoclipes", nv)
+        # as paradas só são pedidas depois: as seções delas entram sempre depois destas
+        self.progressive([new_releases, trending, episodes, videos],
+                         done=lambda: self.fetch(self.ctx.api.charts, self.ctx.api.location, on_ok=self.build_charts))
 
     def build_charts(self, ch):
         ch = ch or {}
         country = ((ch.get("countries") or {}).get("selected") or {}).get("text") or ""
-        arts = self.carousel(ch.get("artists"), 140)
-        if arts:
-            self.section(f"Paradas {country}: principais artistas", arts)
-        for key, label in (("videos", "Paradas: vídeos"), ("daily", "Paradas: diárias"), ("weekly", "Paradas: semanais"),
-                           ("genres", "Paradas por gênero")):
+        def artists():
+            arts = self.carousel(ch.get("artists"), 140)
+            if arts:
+                self.section(f"Paradas {country}: principais artistas", arts)
+
+        def chart(key, label):
             car = self.carousel(ch.get(key))
             if car:
                 self.section(label, car)
+        self.progressive([artists] + [lambda k=k, lb=lb: chart(k, lb) for k, lb in (
+            ("videos", "Paradas: vídeos"), ("daily", "Paradas: diárias"), ("weekly", "Paradas: semanais"),
+            ("genres", "Paradas por gênero"))])
 
 
 class MoodsPage(BasePage):
@@ -724,15 +1146,14 @@ class ArtistPage(BasePage):
         tr = tracks_from(songs.get("results"))
         if tr:
             sb = songs.get("browseId")
-            self.section("Músicas", self.track_list(tr, mode="list"),
+            self.section("Top músicas", self.track_list(tr, mode="list"),
                          more=(lambda: self.ctx.navigate("playlist", sb)) if sb else None)
-        for key, label in (("albums", "Álbuns"), ("singles", "Singles e EPs"), ("videos", "Vídeos"),
-                           ("playlists", "Playlists"), ("related", "Os fãs também curtem")):
+        def shelf(key, label):
             block = a.get(key) or {}
             items = block.get("results") if isinstance(block, dict) else block
             car = self.carousel(items, 140 if key == "related" else 160)
             if not car:
-                continue
+                return
             more = None
             if key in ("albums", "singles") and block.get("params") and block.get("browseId"):
                 more = (lambda b=block, lbl=label: self.ctx.navigate(
@@ -740,9 +1161,20 @@ class ArtistPage(BasePage):
             elif key == "videos" and block.get("browseId"):
                 more = (lambda b=block: self.ctx.navigate("playlist", b["browseId"]))
             self.section(label, car, more=more)
-        about = self.description(a.get("description") or "", lines=5)
-        if about:
-            self.section("Sobre", about)
+
+        def about():
+            ab = self.description(a.get("description") or "", lines=5)
+            if ab:
+                self.section("Sobre", ab)
+        def extra(sec):  # "Incluído em" / "Playlists de <artista>" (títulos do próprio YouTube Music)
+            car = self.carousel(sec.get("contents"), 160)
+            if car:
+                self.section(sec.get("title") or "Playlists", car)
+        extras = [lambda s=s: extra(s) for s in a.get("extra") or []]
+        keys = [("albums", "Álbuns"), ("singles", "Singles e EPs"), ("videos", "Vídeos")]
+        tail = ([] if extras else [("playlists", "Playlists")]) + [("related", "Os fãs também curtem")]
+        self.progressive([lambda k=k, lb=lb: shelf(k, lb) for k, lb in keys] + extras
+                         + [lambda k=k, lb=lb: shelf(k, lb) for k, lb in tail] + [about], first=0)
 
     def _banner(self, a, subs, buttons):
         from ..models import banner_url
@@ -758,19 +1190,8 @@ class ArtistPage(BasePage):
             sl = QLabel(subs)
             sl.setStyleSheet("color:#E6DCCB")
             v.addWidget(sl)
-        brow = QHBoxLayout()
-        for i, spec in enumerate(buttons):
-            if isinstance(spec, QPushButton):
-                brow.addWidget(spec)
-                continue
-            label, fn = spec
-            b = QPushButton(label)
-            b.setObjectName("primary" if i == 0 else "ghost")
-            b.clicked.connect(lambda _checked=False, fn=fn: fn())
-            brow.addWidget(b)
-        brow.addStretch(1)
         v.addSpacing(8)
-        v.addLayout(brow)
+        v.addLayout(self.action_row(buttons))
         url = banner_url(a.get("thumbnails") or [], 1000, 300)
         if url:
             images.loader().load(url, bn.set_pixmap, owner=bn, max_dim=1000)
@@ -823,7 +1244,7 @@ class AlbumPage(BasePage):
         if self.ctx.logged_in and pid:
             save = self.ctx.toggle_button(
                 "Salvar na biblioteca", "Na biblioteca ✓", False,
-                lambda on: self.ctx.api.rate_playlist(pid, "LIKE" if on else "INDIFFERENT"))
+                lambda on: self.ctx.api.rate_playlist(pid, "LIKE" if on else "INDIFFERENT"), icons=("save", "saved"))
             self.ctx.sync_toggle(save, self.ctx.api.in_library, "album", self.browse_id)
             buttons.append(save)
         self.header(al.get("title") or "", [self.artist_links(artists_of(al)), count],
@@ -877,7 +1298,7 @@ class PlaylistPage(BasePage):
             save = self.ctx.toggle_button(
                 "Salvar na biblioteca", "Na biblioteca ✓", False,
                 lambda on: self.ctx.api.rate_playlist(raw_id, "LIKE" if on else "INDIFFERENT"),
-                on_done=lambda _on: self.ctx.library_changed("playlists"))
+                on_done=lambda _on: self.ctx.library_changed("playlists"), icons=("save", "saved"))
             self.ctx.sync_toggle(save, self.ctx.api.in_library, "playlist", raw_id)
             buttons.append(save)
         kind = "Sua playlist" if self.owned else "Playlist"
@@ -917,9 +1338,9 @@ class PodcastPage(BasePage):
         pod = pod or {}
         eps = episode_tracks(pod, self.browse_id)
         self.origin = f"Podcast · {pod.get('title') or ''}"
-        self.header(pod.get("title") or "", [self.artist_links(artists_of(pod))],
-                    pod.get("thumbnails") or [], [("Tocar o mais recente", lambda: self.ctx.play_list(eps, 0, origin=self.origin))],
-                    size=130, kicker="Podcast")
+        self.header(pod.get("title") or "", [self.artist_links(artists_of(pod)), self._short_description(pod)],
+                    pod.get("thumbnails") or [], [("Tocar o mais recente", lambda: self.ctx.play_list(eps, 0, origin=self.origin))]
+                    + self._library_buttons(pod), size=130, kicker="Podcast")
         ctl = self.ctx.ctl
         # o ouvido mais recentemente (ordem de inserção do ep_progress), não o primeiro da lista
         recent = [v for v in reversed(list(ctl.ep_progress))]
@@ -931,10 +1352,131 @@ class PodcastPage(BasePage):
             tl = self.track_list(eps, mode="list")
             tl.model_.episode_fn = self._ep_state
             tl.set_tracks(eps)  # recalcula a altura com a linha de episódio
+            self._eps, self._ep_list = eps, tl
+            self._ep_filter, self._ep_old_first = None, False
             self.section("Todos os episódios" if cont is not None else "Episódios", tl)
+            self.lay.insertWidget(self.lay.indexOf(tl), self._filter_chips())
+            from PySide6.QtWidgets import QLineEdit
+            self.ep_search = QLineEdit()  # "Procurar no podcast" (menu ⋮)
+            self.ep_search.setPlaceholderText("Procurar neste podcast…")
+            self.ep_search.setClearButtonEnabled(True)
+            self.ep_search.textChanged.connect(self._filter_eps)
+            self.ep_search.hide()
+            self.lay.insertWidget(self.lay.indexOf(tl), self.ep_search)
         about = self.description(pod.get("description") or "", lines=4)
         if about:
             self.section("Sobre", about)
+
+    def _short_description(self, pod):
+        """Descrição logo abaixo do nome (até 2 linhas, com "…"); a completa continua em "Sobre"."""
+        text = " ".join((pod.get("description") or "").split())
+        if not text:
+            return None
+        lb = ClampLabel(text, lines=2)
+        lb.setObjectName("muted")
+        lb.setMaximumWidth(720)
+        lb.setToolTip(text[:600])
+        return lb
+
+    def _library_buttons(self, pod) -> list:
+        """Salvar/Salvo, compartilhar e ⋮ (como no YouTube Music). Só com conta."""
+        from PySide6.QtCore import QSize
+        from .widgets import icon
+        pid = self.browse_id[4:] if self.browse_id.startswith("MPSP") else self.browse_id
+        url = f"https://music.youtube.com/playlist?list={pid}"
+        out = []
+        if self.ctx.logged_in and pid:
+            save = self.ctx.toggle_button(
+                "Salvar", "Salvo", bool(pod.get("saved")),
+                lambda on: self.ctx.api.rate_playlist(pid, "LIKE" if on else "INDIFFERENT"),
+                on_done=lambda on: (self.ctx.library_changed("podcasts"),
+                                    self.ctx.toast("Salvo na biblioteca" if on else "Removido da biblioteca")))
+            save.setIconSize(QSize(18, 18))
+
+            def mark(on, b=save):
+                b.setIcon(icon("saved", 18, "#2C2315") if on else icon("save", 18))  # ligado: pílula clara, ícone escuro
+            save.toggled.connect(mark)
+            mark(save.isChecked())
+            self.b_save = save
+            out.append(save)
+        share = QPushButton()
+        share.setObjectName("hdmini")
+        share.setIcon(icon("share", 18))
+        share.setIconSize(QSize(18, 18))
+        share.setToolTip("Compartilhar (copiar link)")
+        share.clicked.connect(lambda: self.ctx.copy_link(url))
+        out.append(share)
+        more = QPushButton()
+        more.setObjectName("hdmini")
+        more.setIcon(icon("more", 18))
+        more.setIconSize(QSize(18, 18))
+        more.setToolTip("Mais opções")
+        more.clicked.connect(lambda: self._more_menu(more, url))
+        out.append(more)
+        return out
+
+    def _more_menu(self, btn, url):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        if getattr(self, "ep_search", None) is not None:
+            m.addAction("Procurar no podcast", self._show_search)
+        save = getattr(self, "b_save", None)
+        if save is not None:
+            m.addAction("Remover da biblioteca" if save.isChecked() else "Salvar na biblioteca", save.click)
+        m.addAction("Compartilhar (copiar link)", lambda: self.ctx.copy_link(url))
+        self.ctx.exec_menu(m, btn.mapToGlobal(QPoint(0, btn.height())))
+        m.deleteLater()
+
+    def _show_search(self):
+        self.ep_search.show()
+        self.ep_search.setFocus()
+        self.ensureWidgetVisible(self.ep_search, 0, 80)
+
+    FILTERS = (("progress", "Em andamento"), ("plain", "Não ouvido"), ("done", "Concluído"))
+
+    def _filter_chips(self) -> QWidget:
+        """Mais recentes ▾ (ordem) + Em andamento / Não ouvido / Concluído (um por vez; clicar de novo tira)."""
+        from PySide6.QtWidgets import QMenu
+        w = QWidget()
+        row = QHBoxLayout(w)
+        row.setContentsMargins(0, 0, 0, 4)
+        row.setSpacing(8)
+        order = QPushButton("Mais recentes")  # a seta vem do menu do botão
+        order.setObjectName("chip")
+        m = QMenu(order)
+        for old, label in ((False, "Mais recentes"), (True, "Mais antigos")):
+            m.addAction(label, lambda old=old, label=label: (setattr(self, "_ep_old_first", old),
+                                                           order.setText(label), self._apply_eps()))
+        order.setMenu(m)
+        row.addWidget(order)
+        self._chips = {}
+        for key, label in self.FILTERS:
+            b = QPushButton(label)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.clicked.connect(lambda on, key=key: self._set_filter(key if on else None))
+            row.addWidget(b)
+            self._chips[key] = b
+        row.addStretch(1)
+        return w
+
+    def _set_filter(self, key):
+        self._ep_filter = key
+        for k, b in self._chips.items():
+            b.setChecked(k == key)
+        self._apply_eps()
+
+    def _filter_eps(self, _text=None):
+        self._apply_eps()
+
+    def _apply_eps(self):
+        q = self.ep_search.text().strip().lower() if getattr(self, "ep_search", None) is not None else ""
+        eps = [t for t in self._eps if (not q or q in (t.title or "").lower())
+               and (self._ep_filter is None or self._ep_state(t)[0] == self._ep_filter)]
+        if self._ep_old_first:
+            eps = list(reversed(eps))
+        self._ep_list.set_tracks(eps)
 
     def _ep_state(self, t):
         from ..models import fmt_time

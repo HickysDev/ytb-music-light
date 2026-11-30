@@ -100,7 +100,8 @@ class SettingsPage(BasePage):
         self._section("Áudio", box(row("Qualidade", "Alta usa ~130 kbps; Baixa economiza dados.", q),
                                    row("Normalizar volume", "Abaixa faixas mais altas que o padrão, sem distorcer.", norm)))
 
-        cf = QSlider(Qt.Orientation.Horizontal)
+        from .widgets import JumpSlider
+        cf = JumpSlider(Qt.Orientation.Horizontal)
         cf.setRange(0, 12)
         cf.setValue(int(st.get("crossfade", 0)))
         cf.setFixedWidth(160)
@@ -179,7 +180,7 @@ class SettingsPage(BasePage):
             yma = version("ytmusicapi")
         except Exception:  # noqa: BLE001
             yma = "?"
-        return (f"YouTube Music Leve\nyt-dlp {ytv} · ytmusicapi {yma}\n\n"
+        return (f"YouTube Music Light\nyt-dlp {ytv} · ytmusicapi {yma}\n\n"
                 "Se o áudio parar de funcionar depois de uma mudança do YouTube, atualize os componentes:\n"
                 "pip install -U yt-dlp yt-dlp-ejs ytmusicapi")
 

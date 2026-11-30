@@ -5,7 +5,8 @@ import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt, Signal
+from PySide6.QtCore import QPoint, QProcess, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QDialogButtonBox, QLabel, QMenu, QPlainTextEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
@@ -49,27 +50,13 @@ class AccountBox(QWidget):
         self.win, self.api = win, api
         self.proc: QProcess | None = None
         self._out = b""
-        v = QVBoxLayout(self)
-        v.setContentsMargins(4, 8, 4, 0)
-        v.setSpacing(8)
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        self.avatar = QLabel("?")
-        self.avatar.setObjectName("avatar")
-        self.avatar.setFixedSize(34, 34)
-        self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        col = QVBoxLayout()
-        col.setSpacing(0)
+        # compacta, no canto superior direito: só o botão (inicial redonda logado; "Entrar" sem login).
+        # nome e @ ficam no tooltip e no topo do menu.
+        v = QHBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        self.avatar = QLabel("?")        # mantidos (texto de estado), não exibidos
         self.name = QLabel("Sem login")
-        self.name.setStyleSheet("font-weight:700")
-        self.name.setWordWrap(True)
         self.handle = QLabel("")
-        self.handle.setObjectName("muted")
-        col.addWidget(self.name)
-        col.addWidget(self.handle)
-        row.addWidget(self.avatar)
-        row.addLayout(col, 1)
-        v.addLayout(row)
         self.btn = QPushButton("Entrar")
         self.btn.setObjectName("primary")
         self.btn.clicked.connect(self._button)
@@ -106,8 +93,8 @@ class AccountBox(QWidget):
             self.name.setToolTip(info.get("channelHandle") or "")
             self.handle.setText(info.get("channelHandle") or "")
             self.avatar.setText(nm[:1].upper())
-            self.btn.setText("Conta ▾")
-            self._primary(False)
+            self._round(nm[:1].upper(), f"{nm}  {info.get('channelHandle') or ''}".strip())
+            self._photo(info.get("accountPhotoUrl"), gen)
             self._tell_name(nm)
             self.changed.emit(True)
             if not first:
@@ -122,8 +109,7 @@ class AccountBox(QWidget):
             # sem internet/timeout: continua logado; tenta de novo mais tarde
             self.offline = True
             self.name.setText("Conta (sem conexão)")
-            self.btn.setText("Conta ▾")
-            self._primary(False)
+            self._round(self.avatar.text() if self.avatar.text() != "?" else "•", "Conta (sem conexão)")
             self.changed.emit(True)
             from PySide6.QtCore import QTimer
             QTimer.singleShot(60_000, lambda: gen == self._gen and self.offline and self._verify(first=True))
@@ -138,10 +124,38 @@ class AccountBox(QWidget):
         self.changed.emit(False)  # esconde recursos de conta até entrar de novo
         self.name.setText("Sessão expirada")
         self.btn.setText("Entrar de novo")
+        self.btn.setToolTip("Sessão expirada")
         self._primary(True)
         self.win.toast("Sua sessão do YouTube expirou. Entre de novo.")
 
+    def _round(self, letter, tip):
+        """Logado: o botão vira o círculo com a inicial (como no YouTube Music)."""
+        self.btn.setText(letter or "•")
+        self.btn.setToolTip(tip)
+        self.btn.setObjectName("avatarbtn")
+        self.btn.style().unpolish(self.btn)
+        self.btn.style().polish(self.btn)
+
+    def _photo(self, url, gen):
+        """Troca a inicial pela foto da conta do YouTube quando ela chegar (a inicial fica se falhar)."""
+        if not url:
+            return
+        import re
+        from PySide6.QtCore import QSize
+        from .. import images
+        url = re.sub(r"=s\d+", f"=s{images.px(34) * 2}", url)  # a URL vem pequena (s88); pede nítida
+
+        def got(pm):
+            if gen != self._gen or self.expired or self.btn.objectName() != "avatarbtn" or pm.isNull():
+                return
+            self.btn.setIcon(QIcon(images.fit(pm, 34, circle=True)))
+            self.btn.setIconSize(QSize(34, 34))
+            self.btn.setText("")
+
+        images.loader().load(url, got, owner=self.btn)
+
     def _primary(self, on: bool):
+        self.btn.setIcon(QIcon())
         self.btn.setObjectName("primary" if on else "")
         self.btn.style().unpolish(self.btn)  # o Qt não reaplica o QSS sozinho quando o objectName muda
         self.btn.style().polish(self.btn)
@@ -152,6 +166,7 @@ class AccountBox(QWidget):
         self.handle.setText("")
         self.avatar.setText("?")
         self.btn.setText("Entrar")
+        self.btn.setToolTip("Entrar com a conta Google")
         self._primary(True)
         self._tell_name(None)
 
@@ -162,16 +177,21 @@ class AccountBox(QWidget):
 
     # ---------------------------------------------------------------- ações
     def _button(self):
+        below = self.btn.mapToGlobal(self.btn.rect().bottomRight())  # menu abre para baixo, alinhado à direita
         if self.api.logged_in and not self.expired:
             m = QMenu(self)
+            for text in (self.name.text(), self.handle.text()):
+                if text:
+                    m.addAction(text).setEnabled(False)
+            m.addSeparator()
             m.addAction("Sair da conta", self.logout)
-            self.win.exec_menu(m, self.btn.mapToGlobal(self.btn.rect().topLeft()))
+            self.win.exec_menu(m, below - QPoint(m.sizeHint().width(), 0))
             m.deleteLater()
             return
         m = QMenu(self)
         m.addAction("Entrar com a conta Google (abre seu navegador)…", self.login_window)
         m.addAction("Entrar colando cabeçalhos (alternativa)…", self.login_paste)
-        self.win.exec_menu(m, self.btn.mapToGlobal(self.btn.rect().topLeft()))
+        self.win.exec_menu(m, below - QPoint(m.sizeHint().width(), 0))
         m.deleteLater()
 
     def login_window(self):

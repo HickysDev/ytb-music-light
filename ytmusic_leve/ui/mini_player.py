@@ -25,7 +25,7 @@ class MiniPlayer(QWidget):
         self._save_pos = save_pos
         self.setObjectName("mini")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setWindowTitle("YouTube Music Leve — mini")
+        self.setWindowTitle("YouTube Music Light — mini")
         self.setFixedSize(SIZE, SIZE)
         self._drag: QPoint | None = None
         self._entry = None
@@ -79,6 +79,9 @@ class MiniPlayer(QWidget):
         ctl.state_changed.connect(self._on_state)
         ctl.position_changed.connect(lambda ms: None if self.slider.isSliderDown() else self.slider.setValue(ms))
         ctl.duration_changed.connect(lambda ms: self.slider.setRange(0, max(0, ms)))
+        if hasattr(ctl, "live_changed"):  # ao vivo: não há posição para escolher
+            ctl.live_changed.connect(lambda live: self.slider.setEnabled(not live))
+            self.slider.setEnabled(not ctl.live)
         # aberto no meio de uma música: começa já com o estado atual, não espera o próximo evento
         self._on_state(ctl.state)
         self.slider.setRange(0, max(0, ctl._current_duration_ms()))

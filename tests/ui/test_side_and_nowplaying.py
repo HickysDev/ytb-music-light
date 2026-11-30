@@ -13,14 +13,19 @@ def rows(sec):
 
 
 # ---------------------------------------------------------------- barra lateral
-def test_sidebar_logged_out_keeps_footer_at_bottom(win):
+def test_sidebar_library_fills_column_and_account_is_top_right(win):
     side = win.lib_side
     assert side.isVisible() and side.msg.isVisible() and not side.scroll.isVisible()
-    b_set = win.nav_buttons["settings"]
-    assert b_set.mapTo(win, b_set.rect().topLeft()).y() >= side.mapTo(win, side.rect().bottomLeft()).y()
+    col = side.parentWidget()
+    assert side.mapTo(col, side.rect().bottomLeft()).y() >= col.height() - 30     # biblioteca até o fim
+    for w in (win.nav_buttons["settings"], win.account):                          # conta e engrenagem no topo,
+        p = w.mapTo(win, w.rect().topLeft())                                      # no canto direito
+        assert p.y() < 80 and p.x() > win.width() // 2
 
 
 def test_sidebar_sections_filled_when_logged(awin):
+    awin._recent = {}                                   # "ouvidos recentes" de outros testes mudariam a ordem
+    awin._prefs.remove("library/recent")
     side = awin.lib_side
     awin.api.library_playlists = lambda limit=None: [
         {"title": "Músicas que gostei", "playlistId": "LM", "description": "Playlist automática", "thumbnails": []},
@@ -134,7 +139,47 @@ def test_now_playing_narrow_window(awin):
     assert np.b_radio.text() == "Rádio" and np.b_artist.text() == "Artista"
     assert 96 <= np.cover.width() <= 420
     np.resize(900, 800)
-    assert np.b_radio.text() == "Iniciar rádio"
+    assert np.b_radio.text() == "Rádio"                  # pílulas com ícone: texto curto em qualquer largura
+    assert np.b_radio.height() == np.b_save.height() == 38  # altura fixa: o raio arredonda de verdade
+
+
+def test_now_playing_fullscreen_cinema(awin):
+    """F11/botão: janela em tela cheia só com o que toca (sem barra, lateral e topo); Esc sai e devolve tudo."""
+    t = play_song(awin)
+    awin.toggle_now_playing()
+    np = awin.now_playing
+    awin.set_np_fullscreen(True)
+    assert awin._np_full and np.fullscreen and awin.isFullScreen()
+    assert awin.bar.isHidden() and awin.split.widget(0).isHidden() and awin.search.isHidden()
+    assert np._norm.isHidden() and not np.fs.isHidden() and np.stage.parent() is np.fs.left
+    assert np.fs.title.text() == t.title and not np.fs.t_pos.isHidden()
+    np.fs.b_play.click()                                   # controles funcionam na tela cheia
+    assert not np.fs.b_blur.isChecked() and awin._prefs.value("np/fs_blur", "false") in ("false", False)
+    np.fs.b_blur.click()                                   # desfoque da capa ao fundo: liga e lembra
+    assert np.blur_pref() and awin._prefs.value("np/fs_blur") in ("true", True)
+    play_song(awin)                                        # próxima faixa mantém a escolha
+    assert np.fs.b_blur.isChecked()
+    np.fs.b_blur.click()
+    awin._escape()                                         # 1º Esc: sai só da tela cheia
+    assert not awin._np_full and not awin.isFullScreen() and awin.now_playing_visible()
+    assert awin.bar.isVisible() and awin.split.widget(0).isVisible() and awin.search.isVisible()
+    assert np.stage.parent() is np._norm and not np.stage.isHidden()
+    awin.set_np_fullscreen(True)
+    awin.navigate("settings")                              # sair da tela por outro caminho também restaura
+    assert not awin._np_full and awin.bar.isVisible()
+
+
+def test_background_reload_keeps_now_playing_and_fullscreen(awin):
+    """Recarga em segundo plano (conta verificada de novo, biblioteca mudou) não tira o usuário da tela cheia."""
+    play_song(awin)
+    awin.toggle_now_playing()
+    awin.set_np_fullscreen(True)
+    awin.reload()
+    awin.account.changed.emit(True)
+    assert awin.now_playing_visible() and awin._np_full and awin.isFullScreen()
+    awin.set_np_fullscreen(False)
+    awin.navigate("settings")                              # navegar de propósito continua saindo da tela
+    assert not awin.now_playing_visible()
 
 
 # ---------------------------------------------------------------- reprodução automática
@@ -221,5 +266,124 @@ def test_bar_click_outside_controls_opens_now_playing(awin):
     assert not awin.now_playing_visible()
     QTest.mouseClick(bar.title, Qt.MouseButton.LeftButton)           # título: vai para o álbum
     assert not awin.now_playing_visible() and awin.page.route[0] == "album"
-    QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(4, 4))  # canto vazio da barra
+    QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(300, 50))  # área vazia ao lado do tempo
     assert awin.now_playing_visible()
+
+
+def test_sidebar_shows_four_most_recent_and_see_all(awin):
+    """Só os 4 ouvidos mais recentemente; o resto em "Ver todos (N)", que abre a Biblioteca."""
+    from PySide6.QtWidgets import QPushButton
+    pls = [{"title": f"P{i}", "playlistId": f"PL{i}", "thumbnails": []} for i in range(7)]
+    awin.lib_side.set_playlists(pls)
+    sec = awin.lib_side.sections["playlists"]
+    assert rows(sec) == ["P0", "P1", "P2", "P3"] and sec.total == 7     # nada tocado: ordem da biblioteca
+    awin.navigate("playlist", "VLPL5")                                    # tocar a partir da página conta
+    awin.play_list([Track("x", "X", duration=10)], 0)
+    awin.play_item({"title": "P6", "playlistId": "PL6"})                  # ▶ da barra lateral/card também
+    assert rows(sec)[:2] == ["P6", "P5"]                                  # mais recente primeiro
+    more = sec.more_row                                                   # capas empilhadas + "+3 Ver todas ›"
+    assert more is not None and len(more._imgs) == 3
+    from PySide6.QtWidgets import QLabel
+    assert "+3" in [lb.text() for lb in more.findChildren(QLabel)]
+    QTest.mouseClick(more, Qt.MouseButton.LeftButton)
+    assert awin.page.route[0] == "library"
+
+
+def test_recent_survives_restart(awin):
+    awin.mark_recent("PLabc")
+    from ytmusic_leve.ui.main_window import MainWindow
+    del awin._recent                                                       # relê do arquivo de configurações
+    assert "PLabc" in awin.recent_times()
+
+
+def test_autosave_does_not_leave_fullscreen(awin, tmp_path):
+    """O salvamento periódico do app não pode desfazer a tela cheia (isso a tirava de vez em quando)."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QSettings
+
+    from ytmusic_leve.app import App
+    play_song(awin)
+    awin.toggle_now_playing()
+    awin.set_np_fullscreen(True)
+    st = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    fake = SimpleNamespace(settings=st, win=awin, ctl=awin.ctl)
+    App.save(fake)
+    assert awin._np_full and awin.isFullScreen()
+    assert st.value("window/geometry") is None              # em tela cheia não grava a janela
+    awin.set_np_fullscreen(False)
+    App.save(fake)
+    assert st.value("window/geometry") is not None
+
+
+def test_fullscreen_who_row_shows_artist_faces_and_album(awin):
+    """Tela cheia: fotos dos artistas (pilha) + capa do álbum ao lado dos nomes; sem álbum some a parte do álbum."""
+    from ytmusic_leve.ui.now_playing import WhoRow
+    play_song(awin)
+    awin.toggle_now_playing()
+    who = awin.now_playing.fs.sub
+    assert isinstance(who, WhoRow) and who.artists.plain_text() == "Artista" and who.album.plain_text() == "Álbum"
+    assert who.cover.isVisibleTo(who) and who.album.isVisibleTo(who)
+    WhoRow._ART.update({"a1": "http://x/a.jpg", "a2": "http://x/b.jpg"})
+    t = Track("v9", "Solo", artists=[{"name": "A", "id": "a1"}, {"name": "B", "id": "a2"}], duration=100)
+    who.set_track(t)
+    assert who.faces.width() == who.faces.SIZE + who.faces.STEP and not who.album.isVisibleTo(who)
+    assert who.artists.plain_text() == "A, B"
+
+
+def test_every_artist_link_redirects_to_the_right_page(awin):
+    """Artista de música (UC…), de vídeo/canal e de podcast (MPSP…): botão do Tocando agora, link da barra, da tela
+    cheia e o menu da faixa abrem a página certa (artista ou podcast)."""
+    from ytmusic_leve.ui.player_bar import PlayerBar  # noqa: F401
+    for aid, kind in (("UCmusic123", "artist"), ("UCchannel456", "artist"), ("MPSPpod789", "podcast")):
+        play_song(awin, artists=[{"name": "Fulano", "id": aid}])
+        awin.toggle_now_playing() if not awin.now_playing_visible() else None
+        np = awin.now_playing
+        got = []
+        awin.navigate = lambda k, *a, got=got, **kw: got.append((k, a[0] if a else None))
+        np.b_artist.click()                                           # botão "Artista"
+        awin.bar._go_artist()                                         # clique no nome na barra
+        np.sub.navigate.emit(kind, aid)                               # links da linha de baixo do título
+        np.fs.sub.navigate.emit(kind, aid)                            # linha da tela cheia
+        assert got[:2] == [(kind, aid)] * 2 and got[2:] == [(kind, aid)] * 2, (aid, got)
+        del awin.navigate
+    t = play_song(awin, artists=[{"name": "Sem id"}])
+    assert awin.artist_target(t) is None and not awin.now_playing.b_artist.isVisible()
+
+
+def test_context_menus_follow_youtube_music_by_kind(awin):
+    """Botão direito e ⋮: cada tipo tem o seu conjunto de ações (com cabeçalho e ícones), no estilo do YouTube Music."""
+    from PySide6.QtCore import QPoint
+    from ytmusic_leve.ui.menus import StyledMenu
+    awin.api.in_library = lambda kind, ident: False
+    awin.api.library_podcasts = lambda limit=200: []
+    labels = {}
+
+    def open_(name, item):
+        awin._chosen.pop("pick", None)
+        awin.item_menu(item, QPoint(0, 0))
+        labels[name] = list(awin._chosen["labels"])
+    open_("album", {"resultType": "album", "browseId": "MPREb_x", "title": "Disco", "audioPlaylistId": "OLAK5uy_a",
+                    "artists": [{"name": "Banda", "id": "UCbanda"}], "thumbnails": []})
+    assert labels["album"] == ["Tocar", "Aleatório", "Iniciar rádio", "Tocar em seguida", "Adicionar à fila",
+                               "Salvar na biblioteca", "Ir para Banda", "Abrir", "Copiar link"]
+    open_("playlist", {"resultType": "playlist", "browseId": "VLPL1", "title": "Lista", "thumbnails": []})
+    assert "Salvar na biblioteca" in labels["playlist"] and "Iniciar rádio" in labels["playlist"]
+    open_("artist", {"resultType": "artist", "browseId": "UCbanda", "artist": "Banda", "thumbnails": []})
+    assert labels["artist"][:3] == ["Tocar", "Aleatório", "Iniciar rádio"] and "Inscrever-se" in labels["artist"]
+    open_("podcast", {"resultType": "podcast", "browseId": "MPSPpod", "title": "Pod", "thumbnails": []})
+    assert labels["podcast"] == ["Abrir", "Salvar na biblioteca", "Copiar link"]
+    # a música: ações na ordem do YouTube Music e menu estilizado (cabeçalho com a capa)
+    t = play_song(awin)
+    seen = {}
+    old = awin.exec_menu
+
+    def peek(menu, pos):
+        seen["menu"] = menu
+        old(menu, pos)
+    awin.exec_menu = peek
+    awin.track_menu(t, QPoint(0, 0))
+    assert isinstance(seen["menu"], StyledMenu) and seen["menu"].objectName() == "ctxmenu"
+    lb = awin._chosen["labels"]
+    assert lb.index("Tocar em seguida") < lb.index("Iniciar rádio") < lb.index("Curtir") < lb.index("Copiar link")
+    assert "Salvar na playlist/+ Nova playlist…" in lb

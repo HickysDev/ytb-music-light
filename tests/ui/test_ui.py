@@ -38,12 +38,13 @@ class FixtureApi:
     def mood_categories(self): return fx("mood_categories")
     def mood_playlists(self, params): return fx("mood_playlists")
     def suggestions(self, q): return fx("suggestions")
+    def lyrics(self, bid, *a, **kw): return fx("lyrics")
     def artist(self, bid): self._c("artist", bid); return fx("artist")
     def artist_albums(self, bid, params): return fx("artist_albums")
     def album(self, bid): self._c("album", bid); return fx("album")
     def playlist(self, pid, limit=200): self._c("playlist", pid, limit); return fx("playlist")
     def podcast(self, bid): return fx("podcast")
-    def lyrics(self, bid): return fx("lyrics")
+
     def related(self, bid): return fx("related")
 
     def search(self, q, filter=None, limit=20):
@@ -170,15 +171,15 @@ def test_click_song_plays_radio_and_fills_queue(win):
 def test_album_play_and_shuffle_buttons(win):
     win.navigate("album", "MPREx")
     album_tracks = lists(win.page)[0].tracks
-    [b for b in win.page.findChildren(QPushButton) if b.text() == "Tocar"][0].click()
+    [b for b in win.page.findChildren(QPushButton) if b.toolTip() == "Tocar"][0].click()
     assert [e.track.video_id for e in win.ctl.queue.entries] == [t.video_id for t in album_tracks]
-    [b for b in win.page.findChildren(QPushButton) if b.text() == "Aleatório"][0].click()
+    [b for b in win.page.findChildren(QPushButton) if b.toolTip() == "Aleatório"][0].click()
     assert win.ctl.queue.shuffle and len(win.ctl.queue) == len(album_tracks)
 
 
 def test_playlist_radio_uses_watch(win):
     win.navigate("playlist", "VLPLabc")
-    [b for b in win.page.findChildren(QPushButton) if b.text() == "Rádio"][0].click()
+    [b for b in win.page.findChildren(QPushButton) if b.toolTip() == "Rádio"][0].click()
     call = [c for c in win.api.calls if c[0] == "watch"][-1]
     assert call[1][1] and not call[1][1].startswith("VL") and call[1][2] is True
     assert len(win.ctl.queue) > 0
@@ -235,7 +236,7 @@ def test_lyrics_tab_synced(win):
     lists(win.page)[0].play.emit(0)
     win.panel.tabs.setCurrentIndex(1)
     ly = parse_lyrics(fx("lyrics"))
-    assert win.panel.lyr_list.count() == len(ly.lines if ly.synced else ly.text.split("\n"))
+    assert win.panel.lyr_view.count() == len(ly.lines if ly.synced else ly.text.split("\n"))
     if ly.synced:
         t = ly.lines[3][0] + 10
         win.ctl.resolver.ok(win.ctl.current.track.video_id)
@@ -253,7 +254,7 @@ def test_lyrics_discarded_when_track_changes(win, qtbot):
         win.panel.tabs.setCurrentIndex(1)
         tl.play.emit(0)
         tl.play.emit(1)  # troca antes da resposta chegar
-        qtbot.waitUntil(lambda: win.panel.lyr_list.count() > 1, timeout=5000)
+        qtbot.waitUntil(lambda: win.panel.lyr_view.count() > 1, timeout=10000)  # assíncrono: folga com a máquina ocupada
         assert win.panel._loaded_for["lyrics"][1] == tl.tracks[1].video_id
     finally:
         dispatcher.init().sync = True

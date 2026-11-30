@@ -62,7 +62,7 @@ def cpu_window(label, secs, then):
 def step_play():
     w.navigate("album", "MPREb_pnVvyDhXXd0")
     QTimer.singleShot(6000, lambda: ([b for b in w.page.findChildren(__import__("PySide6.QtWidgets").QtWidgets.QPushButton)
-                                      if b.text() == "Tocar"][0].click(), say("tocar clicado"),
+                                      if b.toolTip() == "Tocar"][0].click(), say("tocar clicado"),
                                      QTimer.singleShot(900, measure_loading)))
 
 

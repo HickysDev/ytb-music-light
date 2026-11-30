@@ -26,7 +26,9 @@ def test_warm_idle_extracts_on_both_workers(qtbot):
     r.shutdown()
 
 
-def test_warm_never_touches_real_requests(qtbot):
+def test_warm_without_restored_track_extracts_nothing(qtbot):
+    """Nada restaurado: o aquecimento só prepara os extratores (importa o yt-dlp). Sem extração de teste (custava
+    ~15 s de CPU a cada abertura) e sem tirar a vez de pedidos reais."""
     gate = threading.Event()
     log = []
     r = Resolver(make_factory(log=log, gate=gate))
@@ -37,8 +39,10 @@ def test_warm_never_touches_real_requests(qtbot):
     r.warm(WARMUP_USER, WARMUP_PRELOAD)
     gate.set()
     qtbot.waitUntil(lambda: any(g[0] == "b" for g in got), timeout=3000)
-    qtbot.waitUntil(lambda: WARMUP_PRELOAD in by_worker(log, "preload"), timeout=3000)
-    assert WARMUP_USER not in by_worker(log, "user")   # user ocupado: aquecimento não entra
+    qtbot.wait(200)
+    assert WARMUP_USER not in by_worker(log, "user") and WARMUP_PRELOAD not in by_worker(log, "preload")
+    r.request("c")              # e o extrator preparado atende o pedido real normalmente
+    qtbot.waitUntil(lambda: any(g[0] == "c" and g[1] for g in got), timeout=3000)
     r.shutdown()
 
 

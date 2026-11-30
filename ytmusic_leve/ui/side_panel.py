@@ -8,19 +8,13 @@ from __future__ import annotations
 import html
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
-                               QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTabWidget, QVBoxLayout, QWidget
 
 from .. import dispatcher
 from ..lyrics import parse_lyrics
 from ..models import tracks_from
 from .pages import BasePage, is_track_section
 from .widgets import TrackList, TrackModel
-
-
-DIM = QColor("#7a7a7a")
-LIT = QColor("#ffffff")
 
 
 class QueueModel(TrackModel):
@@ -139,18 +133,31 @@ class SidePanel(QWidget):
         lw = QWidget()
         ll = QVBoxLayout(lw)
         ll.setContentsMargins(6, 6, 6, 6)
-        self.lyr_list = QListWidget()
-        self.lyr_list.setWordWrap(True)
-        self.lyr_list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
-        self.lyr_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
-        f = QFont(self.font())
-        f.setPointSize(13)
-        self.lyr_list.setFont(f)
-        self.lyr_list.itemClicked.connect(self._lyric_clicked)
+        from .lyrics_view import KaraokeView
+        self.sync = getattr(ctx, "lyrics_sync", None)
+        self.lyr_view = KaraokeView(self.sync)  # karaokê: a linha atual acende enquanto é cantada; clique pula
         self.lyr_src = QLabel("")
         self.lyr_src.setObjectName("muted")
-        ll.addWidget(self.lyr_list, 1)
-        ll.addWidget(self.lyr_src)
+        foot = QHBoxLayout()  # fonte + ajuste fino (letra adiantada/atrasada)
+        foot.setContentsMargins(6, 4, 6, 6)
+        foot.addWidget(self.lyr_src, 1)
+        self.lyr_off = QLabel("")
+        self.lyr_off.setObjectName("muted")
+        foot.addWidget(self.lyr_off)
+        self.lyr_minus = QPushButton("−0,5 s")
+        self.lyr_plus = QPushButton("+0,5 s")
+        for b, d, tip in ((self.lyr_minus, -500, "A letra está adiantada: atrasa meio segundo"),
+                          (self.lyr_plus, 500, "A letra está atrasada: adianta meio segundo")):
+            b.setObjectName("chip")
+            b.setToolTip(tip)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _c=False, d=d: self.sync is not None and self.sync.shift(d))
+            foot.addWidget(b)
+        if self.sync is not None:
+            self.sync.offset_changed.connect(self._show_offset)
+        ll.addWidget(self.lyr_view, 1)
+        ll.addLayout(foot)
+        self._show_offset(0)
         self.tabs.addTab(lw, "Letra")
 
         # ---- relacionados
@@ -215,8 +222,9 @@ class SidePanel(QWidget):
         self._lyrics = None
         self._lyr_active = -1
         self.lyrics_changed.emit(None)
-        self.lyr_list.clear()
+        self.lyr_view.set_message("")
         self.lyr_src.setText("")
+        self._sync_tools(False)
         self._loaded_for = {"lyrics": None, "related": None}
         if self.rel_view:
             self.rel_view.deleteLater()
@@ -262,16 +270,24 @@ class SidePanel(QWidget):
         else:
             self._set_related_msg("Carregando…")
 
+        t = e.track
+
         def got_meta(meta):
             bid = (meta or {}).get(what)
-            if not bid:
-                if what == "lyrics":
+            if what == "lyrics":
+                # sem letra no YouTube Music ainda dá para achar no LRCLIB (artista + título + duração)
+                artist = next((a.get("name") for a in t.artists or [] if a.get("name")), "")
+                if not bid and not (artist and t.title and not t.is_episode):
                     self._lyric_message("Letra indisponível para esta faixa.")
-                else:
-                    self._set_related_msg("Nada relacionado.")
+                    return
+                dispatcher.run_async(self.ctx.api.lyrics, bid, t.title, artist, (t.album or {}).get("name"),
+                                     t.duration, on_ok=self._show_lyrics, on_err=lambda err: self._fail(what),
+                                     guard=guard)
                 return
-            fn = self.ctx.api.lyrics if what == "lyrics" else self.ctx.api.related
-            dispatcher.run_async(fn, bid, on_ok=(self._show_lyrics if what == "lyrics" else self._show_related),
+            if not bid:
+                self._set_related_msg("Nada relacionado.")
+                return
+            dispatcher.run_async(self.ctx.api.related, bid, on_ok=self._show_related,
                                  on_err=lambda err: self._fail(what), guard=guard)
 
         self.ctx.track_meta(vid, got_meta, guard)
@@ -285,60 +301,40 @@ class SidePanel(QWidget):
     def _lyric_message(self, msg):
         if msg.startswith("Letra indisponível") or msg == "Nada tocando.":
             self.lyrics_status.emit("none")
-        self.lyr_list.clear()
-        it = QListWidgetItem(msg)
-        it.setForeground(DIM)
-        self.lyr_list.addItem(it)
+        self.lyr_view.set_message(msg)
+        self._sync_tools(False)
 
     def _show_lyrics(self, res):
         ly = parse_lyrics(res)
-        self.lyr_list.clear()
         if not ly:
             self._lyric_message("Letra indisponível para esta faixa.")
             return
         self._lyrics = ly
         self._lyr_active = -1
-        self.lyrics_changed.emit(ly)
+        self.lyrics_changed.emit(ly)  # (o relógio da letra recebe antes da lista: ela já nasce sincronizada)
+        self.lyr_view.set_lyrics(ly)
         if ly.synced:
-            for _, text in ly.lines:
-                it = QListWidgetItem(text or "♪")
-                it.setForeground(DIM)
-                self.lyr_list.addItem(it)
             self.on_pos(self.ctl.position)
-        else:
-            for line in ly.text.split("\n"):
-                self.lyr_list.addItem(QListWidgetItem(line))
-        self.lyr_src.setText(ly.source)
+        src = (ly.source or "").replace("Fonte: ", "")
+        kind = ("Sincronizada por palavra · " if ly.word_synced else "Sincronizada por linha · ") if ly.synced else ""
+        self.lyr_src.setText(kind + src)
+        self._sync_tools(ly.synced)
+
+    def _sync_tools(self, on: bool):
+        for w in (self.lyr_minus, self.lyr_plus, self.lyr_off):
+            w.setVisible(on)
+
+    def _show_offset(self, ms: int):
+        self.lyr_off.setText(f"{ms / 1000:+.1f} s".replace(".", ",") if ms else "")
 
     def on_pos(self, ms):
         ly = self._lyrics
         if not ly or not ly.synced:
             return
-        i = ly.line_at(ms)
-        if i == self._lyr_active:
-            return
-        if 0 <= self._lyr_active < self.lyr_list.count():
-            old = self.lyr_list.item(self._lyr_active)
-            old.setForeground(DIM)
-            f = old.font()
-            f.setBold(False)
-            old.setFont(f)
-        self._lyr_active = i
-        self.active_line_changed.emit(i)
-        if 0 <= i < self.lyr_list.count():
-            it = self.lyr_list.item(i)
-            it.setForeground(LIT)
-            f = it.font()
-            f.setBold(True)
-            it.setFont(f)
-            self.lyr_list.scrollToItem(it, QListWidget.ScrollHint.PositionAtCenter)
-
-    def _lyric_clicked(self, item):
-        ly = self._lyrics
-        if ly and ly.synced:
-            row = self.lyr_list.row(item)
-            if 0 <= row < len(ly.lines):
-                self.ctl.seek(ly.lines[row][0])
+        i = ly.line_at(ms + (self.sync.offset if self.sync is not None else 0))
+        if i != self._lyr_active:
+            self._lyr_active = i
+            self.active_line_changed.emit(i)
 
     def _set_related_msg(self, msg):
         if self.rel_view:

@@ -13,7 +13,7 @@ import math
 import time
 import weakref
 
-from PySide6.QtCore import QEasingCurve, QObject, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 
@@ -80,7 +80,7 @@ def on_screen(w) -> bool:
 class Ticker(QObject):
     def __init__(self):
         super().__init__()
-        self.timer = QTimer(self, interval=16)  # ~60 fps (timer comum; o "preciso" do Windows abortava o Qt)
+        self.timer = QTimer(self, interval=33)  # ~30 fps: animações decorativas (a 60 fps custava o dobro de CPU)
         self.timer.timeout.connect(self._tick)
         self._subs: dict[int, weakref.ref] = {}
 
@@ -188,6 +188,62 @@ class Spinner(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         draw_arc(p, QRectF(2, 2, self.width() - 4, self.height() - 4), self.color, 2)
+        p.end()
+        if enabled() and on_screen(self):
+            ticker().want(self)
+
+
+class Shimmer(QWidget):
+    """Camada de "carregando" sobre uma imagem: tom escuro com um brilho que desliza (parado se as animações estão
+    desligadas). Acompanha o tamanho do pai; não captura cliques."""
+
+    def __init__(self, parent, radius: float = 8, circle: bool = False):
+        super().__init__(parent)
+        self.radius, self.circle = radius, circle
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        parent.installEventFilter(self)
+        self.hide()
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.Resize and self.isVisible():
+            self.setGeometry(self.parentWidget().rect())
+        return False
+
+    def start(self):
+        self.setGeometry(self.parentWidget().rect())
+        self.show()
+        self.raise_()
+        self.update()
+
+    def stop(self):
+        self.hide()
+
+    def _motion_tick(self):
+        if not on_screen(self):
+            return False
+        self.update()
+        return True
+
+    def paintEvent(self, e):
+        from PySide6.QtGui import QPainterPath
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect())
+        path = QPainterPath()
+        if self.circle:
+            path.addEllipse(r)
+        else:
+            path.addRoundedRect(r, self.radius, self.radius)
+        p.setClipPath(path)
+        p.fillRect(r, QColor(20, 16, 12, 120))
+        if enabled():
+            w = max(1.0, r.width())
+            x = (phase() * 0.9 % 1.0) * (w * 2.2) - w * 0.6
+            g = QLinearGradient(x - w * 0.35, 0, x + w * 0.35, 0)
+            g.setColorAt(0.0, QColor(255, 255, 255, 0))
+            g.setColorAt(0.5, QColor(255, 255, 255, 64))
+            g.setColorAt(1.0, QColor(255, 255, 255, 0))
+            p.fillRect(r, g)
         p.end()
         if enabled() and on_screen(self):
             ticker().want(self)
@@ -312,3 +368,75 @@ def smooth_scroll(bar, target: int, ms: int = 250, owner=None):
         bar.setValue(target)
         return None
     return animate(owner or bar, lambda v: bar.setValue(int(v)), bar.value(), target, ms)
+
+
+class _Ghost(QWidget):
+    """Imagem que some em fade por cima de um widget (filho dele: sem janela nativa, sem efeito gráfico)."""
+
+    def __init__(self, parent, pm):
+        super().__init__(parent)
+        self.pm, self.a = pm, 1.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setGeometry(parent.rect())
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setOpacity(self.a)
+        p.drawPixmap(0, 0, self.pm)
+        p.end()
+
+
+def ghost_fade(widget: QWidget, pm, ms: int = 400) -> bool:
+    """Mostra `pm` (a imagem que estava no widget) por cima dele e some com ela em fade (~30 quadros/s).
+    Mais leve que fade_out_snapshot (que cria uma janela do sistema só para o fade)."""
+    if not enabled() or pm is None or pm.isNull() or not widget.isVisible():
+        return False
+    g = _Ghost(widget, pm)
+    g.show()
+    g.raise_()
+    last = {"t": 0.0}
+
+    def step(v):
+        now = time.monotonic()
+        if v > 0.0 and now - last["t"] < 0.030:
+            return
+        last["t"] = now
+        g.a = float(v)
+        g.update()
+
+    def done():
+        try:
+            g.hide()
+            g.deleteLater()
+        except RuntimeError:
+            pass
+    animate(g, step, 1.0, 0.0, ms, done)
+    return True
+
+
+def fade_out_snapshot(widget: QWidget, ms: int = 260) -> bool:
+    """Esconde `widget` com fade: a foto dele vai para uma janela sobreposta (sem foco nem clique) cuja opacidade o
+    Windows compõe a 60 fps — o que está embaixo não é repintado a cada quadro. Retorna False se não houve fade."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QLabel
+    win = widget.window()
+    if not (enabled() and widget.isVisible() and win.isVisible() and not win.isMinimized()):
+        return False
+    shot = widget.grab()
+    f = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowTransparentForInput
+         | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.NoDropShadowWindowHint)
+    ov = QLabel(win, f)
+    ov.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+    ov.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+    ov.setPixmap(shot)
+    ov.setGeometry(QRect(widget.mapToGlobal(widget.rect().topLeft()), widget.size()))
+    ov.show()
+
+    def done():
+        try:
+            ov.close()
+            ov.deleteLater()
+        except RuntimeError:
+            pass
+    animate(ov, ov.setWindowOpacity, 1.0, 0.0, ms, done)
+    return True

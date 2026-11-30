@@ -85,7 +85,7 @@ step("Álbum", lambda: w.navigate("album", "MPREb_pnVvyDhXXd0"), 7000)
 step("print álbum", lambda: (check("Página do álbum", lambda: page_cards() >= 1), shot("06-album")()), 100)
 def loading_shot():
     import PySide6.QtWidgets as QW
-    [b for b in w.page.findChildren(QW.QPushButton) if b.text() == "Tocar"][0].click()
+    [b for b in w.page.findChildren(QW.QPushButton) if b.toolTip() == "Tocar"][0].click()
     from PySide6.QtCore import QTimer as _T
     _T.singleShot(700, lambda: (shot("17-carregando")(), check("Loader no play enquanto resolve",
                                                                lambda: w.bar.b_play.loading)))

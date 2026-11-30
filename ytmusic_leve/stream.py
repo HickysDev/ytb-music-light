@@ -26,6 +26,7 @@ EXPIRY_MARGIN = 600  # s; URL com menos que isso de vida é re-resolvida
 PLAYER_CLIENTS = ["visionos"]
 # Aquecimento na abertura (sem fila restaurada): um vídeo público para cada worker (ids distintos,
 # senão o preload pularia o que o user já tem em andamento)
+WARM_ONLY = "__warm_only__"   # pedido interno: só prepara o extrator (importa o yt-dlp), sem extrair nada
 WARMUP_USER = "dQw4w9WgXcQ"
 _FINAL_ERRORS = ("unavailable", "not available", "private", "premium", "confirm your age")
 WARMUP_PRELOAD = "kJQP7kiw5Fk"
@@ -55,6 +56,7 @@ class StreamInfo:
     duration: int | None = None
     headers: dict | None = None
     quality: str | None = None  # qualidade com que foi resolvida (None = qualquer)
+    local: bool = False         # arquivo do cache de áudio (file:///…), não expira
 
     def valid(self, now: float | None = None) -> bool:
         fresh = self.expire - (now if now is not None else time.time()) > EXPIRY_MARGIN
@@ -88,6 +90,16 @@ def friendly_error(msg: str) -> str:
     return "Não foi possível obter o áudio: " + msg.splitlines()[0][:160]
 
 
+def _lower_priority():
+    """Thread atual com prioridade abaixo do normal (Windows). Sem efeito em outros sistemas."""
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.SetThreadPriority(k32.GetCurrentThread(), -1)  # THREAD_PRIORITY_BELOW_NORMAL
+    except (AttributeError, OSError):
+        pass
+
+
 def ytdlp_extractor(cache_name: str):
     """Fábrica do extrator real; cada worker cria o seu (instância YoutubeDL própria)."""
     import yt_dlp
@@ -116,18 +128,24 @@ def ytdlp_extractor(cache_name: str):
             ydl.format_selector = ydl.build_format_selector(QUALITY_FORMATS[current["q"]])
         return ydl.extract_info(url, download=False)
 
-    def extract(video_id: str) -> StreamInfo:
+    def slow():
+        if not fallback:
+            fallback.append(yt_dlp.YoutubeDL(opts))
+        return fallback[0]
+
+    def extract(video_id: str, alt: bool = False) -> StreamInfo:
+        """alt=True (recuperação depois de um link recusado): começa pelos clientes padrão."""
         current["q"] = get_quality()
         url = f"https://music.youtube.com/watch?v={video_id}"
+        first, second = (slow, lambda: fast) if alt else (lambda: fast, slow)
         try:
-            info = run(fast, url)
-        except Exception as e:  # noqa: BLE001 - cliente rápido recusou: tenta os clientes padrão
+            info = run(first(), url)
+        except Exception as e:  # noqa: BLE001 - um cliente recusou: tenta o outro
             if any(k in str(e).lower() for k in _FINAL_ERRORS):
                 raise  # a faixa em si não toca (privada, indisponível…): outro cliente não muda nada
-            log.info("cliente %s falhou para %s (%s); usando o padrão", PLAYER_CLIENTS, video_id, str(e)[:120])
-            if not fallback:
-                fallback.append(yt_dlp.YoutubeDL(opts))
-            info = run(fallback[0], url)
+            log.info("cliente %s falhou para %s (%s); tentando o outro", "padrão" if alt else PLAYER_CLIENTS,
+                     video_id, str(e)[:120])
+            info = run(second(), url)
         url = info.get("url")
         if not url and info.get("requested_formats"):
             url = info["requested_formats"][0].get("url")
@@ -154,6 +172,7 @@ class Resolver(QObject):
         self._running: dict[str, str] = {}   # worker -> video_id em extração agora
         self._stale: set = set()             # (worker, video_id) cujo resultado foi invalidado por force
         self._hover_vid: str | None = None   # pré-carga pedida pelo mouse parado numa faixa (no máx. 1 pendente)
+        self._alt: dict[str, bool] = {}       # vid -> usar o cliente alternativo (recuperação)
         self._stop = threading.Event()
         self._threads = [
             threading.Thread(target=self._run, args=("user", self._user_q, "ytdlp-cache-user"),
@@ -170,9 +189,12 @@ class Resolver(QObject):
             info = self._cache.get(video_id)
             return info if info and info.valid() else None
 
-    def request(self, video_id: str, force: bool = False):
+    def request(self, video_id: str, force: bool = False, alt: bool = False):
         """Pedido do usuário. Sempre resulta em exatamente um `resolved` para este id
         (do cache, do preload em andamento ou do worker user)."""
+        if alt:
+            with self._lock:
+                self._alt[video_id] = True
         if not force:
             info = self.cached(video_id)
             if info:
@@ -196,6 +218,12 @@ class Resolver(QObject):
     def warm(self, user_vid: str, preload_vid: str):
         """Abertura do app: cada worker importa o yt-dlp e faz a 1ª extração (a mais lenta) antes do clique.
         O lado user só entra com o worker ocioso: nunca drena a fila nem tira um pedido real."""
+        if user_vid == WARMUP_USER and preload_vid == WARMUP_PRELOAD:
+            # nada restaurado para tocar: só prepara os dois extratores (importa o yt-dlp). A extração de teste que
+            # havia aqui custava ~15 s de CPU a cada abertura do app e só adiantava ~1–2 s no 1º clique.
+            self._user_q.put(WARM_ONLY)
+            self._pre_q.put(WARM_ONLY)
+            return
         with self._lock:
             idle = ("user" not in self._running and self._user_q.empty()
                     and "user" not in self._inflight.values())
@@ -252,10 +280,23 @@ class Resolver(QObject):
 
     def _run(self, name: str, q: stdqueue.Queue, cache_name: str):
         extract = None
+        _lower_priority()  # trabalho pesado de fundo (yt-dlp, node): não disputa CPU com a interface
         while not self._stop.is_set():
             vid = q.get()
             if vid is None or self._stop.is_set():
                 return
+            if vid == WARM_ONLY:
+                if extract is None:
+                    try:
+                        extract = self._factory(cache_name)
+                        import inspect
+                        try:
+                            takes_alt = "alt" in inspect.signature(extract).parameters
+                        except (TypeError, ValueError):
+                            takes_alt = False
+                    except Exception as e:  # noqa: BLE001 - yt-dlp quebrado: o pedido real mostra o erro
+                        log.info("aquecimento do extrator falhou: %s", str(e)[:120])
+                continue
             with self._lock:
                 owner = self._inflight.get(vid)
                 if name == "preload":
@@ -269,10 +310,17 @@ class Resolver(QObject):
                 self._running[name] = vid
             info, err = None, ""
             t0 = time.time()
+            with self._lock:
+                alt = self._alt.pop(vid, False) if name == "user" else False
             try:
                 if extract is None:
                     extract = self._factory(cache_name)
-                info = extract(vid)
+                    import inspect
+                    try:
+                        takes_alt = "alt" in inspect.signature(extract).parameters
+                    except (TypeError, ValueError):
+                        takes_alt = False
+                info = extract(vid, alt=True) if (alt and takes_alt) else extract(vid)
             except Exception as e:  # noqa: BLE001 - qualquer falha do yt-dlp vira mensagem
                 err = friendly_error(str(e))
                 log.warning("resolver %s falhou para %s: %s", name, vid, str(e)[:300])

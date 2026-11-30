@@ -8,7 +8,7 @@ from .. import images
 from ..models import best_thumb
 from .widgets import ImageView
 
-MAX_ITEMS = 40                 # mais que isso: "Ver tudo" leva à Biblioteca
+MAX_ITEMS = 4                  # os 4 ouvidos mais recentemente; o resto em "Ver todos" (Biblioteca)
 AUTO_EPISODES = ("RDPN", "SE")  # listas automáticas de episódios: ficam em Podcasts, não em Playlists
 THUMB = 34
 
@@ -86,6 +86,56 @@ class _Row(QFrame):
         super().leaveEvent(e)
 
 
+class _MoreRow(QFrame):
+    """Fim da seção: capas das próximas empilhadas + "+N  Ver todas ›" (abre a Biblioteca)."""
+    clicked = Signal()
+    STACK = 28
+
+    def __init__(self, urls, circle, rest):
+        super().__init__()
+        self.setObjectName("libmore")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Ver todos na Biblioteca")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(8, 5, 10, 5)
+        h.setSpacing(10)
+        stack = QWidget()
+        n = max(1, len(urls))
+        stack.setFixedSize(self.STACK + (n - 1) * 17, self.STACK)
+        self._imgs = []
+        for i, url in enumerate(urls):  # a 1ª por cima: as outras ficam atrás, deslocadas
+            iv = ImageView(self.STACK, circle=circle, radius=6, parent=stack)
+            iv.move(i * 17, 0)
+            iv.url_ = url
+            self._imgs.append(iv)
+        for iv in reversed(self._imgs):
+            iv.raise_()
+        h.addWidget(stack)
+        plus = QLabel(f"+{rest}")
+        plus.setObjectName("libmoreplus")
+        h.addWidget(plus)
+        txt = QLabel("Ver todas")
+        txt.setObjectName("muted")
+        h.addWidget(txt, 1)
+        arrow = QLabel()
+        from .widgets import icon
+        arrow.setPixmap(icon("forward", 14, "#F0CF9C").pixmap(14, 14))
+        h.addWidget(arrow)
+        self._loaded = False
+
+    def ensure_images(self):
+        if not self._loaded:
+            self._loaded = True
+            for iv in self._imgs:
+                if iv.url_:
+                    iv.load(iv.url_)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
+
+
 class _Section(QWidget):
     def __init__(self, title, on_open, on_more, on_add=None, on_menu=None):
         super().__init__()
@@ -141,11 +191,12 @@ class _Section(QWidget):
                 r.menu.connect(lambda pos, it=item: self._on_menu(it, pos))
             self.bl.addWidget(r)
             self.rows.append(r)
+        self.more_row = None
         if self.total > MAX_ITEMS:
-            more = QPushButton(f"Ver tudo ({self.total})")
-            more.setObjectName("link")
-            more.clicked.connect(self._on_more)
-            self.bl.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+            rest = entries[MAX_ITEMS:]
+            self.more_row = _MoreRow([e[2] for e in rest[:3]], any(e[3] for e in rest[:3]), len(rest))
+            self.more_row.clicked.connect(self._on_more)
+            self.bl.addWidget(self.more_row)
         self._head_text()
         self.setVisible(self.total > 0)
         if self.expanded:
@@ -161,6 +212,8 @@ class _Section(QWidget):
     def _load_images(self):
         for r in self.rows:
             r.ensure_image()
+        if getattr(self, "more_row", None) is not None:
+            self.more_row.ensure_images()
 
 
 def _thumb(item):
@@ -204,6 +257,8 @@ class LibrarySide(QWidget):
             il.addWidget(s)
         il.addStretch(1)
         self.scroll.setWidget(inner)
+        from .smooth_scroll import attach
+        self.smooth = attach(self.scroll)
         v.addWidget(self.scroll, 1)
         self.set_logged(False)
 
@@ -211,20 +266,43 @@ class LibrarySide(QWidget):
         self.msg.setVisible(not logged)
         self.scroll.setVisible(logged)
         if not logged:
+            self._raw = {}
             for s in self.sections.values():
                 s.set_items([])
 
+    def _key(self, item):
+        return self.ctx.recent_key(item.get("playlistId") or item.get("browseId") or "")
+
+    def _by_recent(self, entries):
+        """Ouvidos mais recentemente primeiro (registro do app); os nunca tocados mantêm a ordem da biblioteca."""
+        times = self.ctx.recent_times() if hasattr(self.ctx, "recent_times") else {}
+        order = {id(e): i for i, e in enumerate(entries)}
+        return sorted(entries, key=lambda e: (-times.get(self._key(e[4]), 0), order[id(e)]))
+
+    def resort(self):
+        """Algo foi tocado: reordena as seções com os itens que já têm."""
+        for name, raw in getattr(self, "_raw", {}).items():
+            getattr(self, f"set_{name}")(raw)
+
+    def _remember(self, name, items):
+        if not hasattr(self, "_raw"):
+            self._raw = {}
+        self._raw[name] = list(items or [])
+
     def set_playlists(self, items):
-        self.sections["playlists"].set_items([
+        self._remember("playlists", items)
+        self.sections["playlists"].set_items(self._by_recent([
             (p.get("title") or "", p.get("description") or "", _thumb(p), False, p)
-            for p in items or [] if p.get("playlistId") not in AUTO_EPISODES])
+            for p in items or [] if p.get("playlistId") not in AUTO_EPISODES]))
 
     def set_podcasts(self, items):
-        self.sections["podcasts"].set_items([
+        self._remember("podcasts", items)
+        self.sections["podcasts"].set_items(self._by_recent([
             (p.get("title") or "", ((p.get("channel") or {}).get("name") or "Podcast"), _thumb(p), False, p)
-            for p in items or []])
+            for p in items or []]))
 
     def set_artists(self, items):
-        self.sections["artists"].set_items([
+        self._remember("artists", items)
+        self.sections["artists"].set_items(self._by_recent([
             (a.get("artist") or a.get("title") or "", "Artista", _thumb(a), True, a)
-            for a in items or [] if a.get("browseId")])
+            for a in items or [] if a.get("browseId")]))

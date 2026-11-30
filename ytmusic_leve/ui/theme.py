@@ -71,6 +71,8 @@ def accent_qss(p: Palette) -> str:
     return f"""
 QPushButton#primary {{ background: {a}; color: {p.bg}; border: none; border-radius: 19px; padding: 9px 20px; font-weight: 800; }}
 QPushButton#primary:hover {{ background: {a}; }}
+QPushButton#hdplay {{ background: {a}; border: none; border-radius: 30px; min-width: 60px; max-width: 60px; min-height: 60px; max-height: 60px; padding: 0 0 0 3px; }}
+QPushButton#hdmini:checked {{ background: rgba(255,255,255,0.07); }}
 QPushButton:checked {{ background: {a}; color: {p.bg}; border-radius: 16px; }}
 QPushButton#seg:checked {{ background: transparent; color: {p.bg}; }}
 QPushButton#chip:checked {{ background: {a}; color: {p.bg}; }}
@@ -168,6 +170,113 @@ class Theme(QObject):
 
     def on_page_restyle(self, cb):
         self._page_cb = cb
+
+
+# ------------------------------------------------------------------ cor de destaque só onde é usada
+# Reaplicar accent_qss num contêiner repolê TODOS os descendentes (página: 620–925 ms de uma vez). Na troca de música
+# a folha vai só para os widgets que usam a cor (0,4 ms cada), em fatias de até 6 ms por volta do loop.
+# Contêineres/páginas recebem a folha inteira uma vez, na criação; a propriedade "_accent" guarda de qual paleta é.
+ACCENT_NAMES = frozenset({"primary", "hdplay", "hdmini", "seg", "chip", "nav", "ghost", "link", "muted", "cardsub",
+                          "accent", "avatar"})  # espelha os seletores de accent_qss (teste confere)
+
+
+def accent_key(p: Palette) -> str:
+    return "|".join((p.accent, p.text2, p.bg))  # o que accent_qss usa da paleta
+
+
+def is_accent_target(w) -> bool:
+    from PySide6.QtWidgets import QPushButton, QSlider, QTabBar, QToolButton
+    return (w.objectName() in ACCENT_NAMES or isinstance(w, (QSlider, QTabBar))
+            or (isinstance(w, (QPushButton, QToolButton)) and w.isCheckable()))
+
+
+def stale_targets(root, key: str) -> list:
+    """Alvos sob `root` cuja cor efetiva (folha nossa mais próxima: a própria ou a de um ancestral) não é `key`.
+    Widget com folha de outro dono é deixado como está, ele e o que estiver embaixo."""
+    from PySide6.QtWidgets import QWidget
+    out = []
+
+    def walk(w, eff):
+        for c in w.children():
+            if not isinstance(c, QWidget):
+                continue
+            ce = eff
+            own = c.property("_accent")
+            if c.styleSheet() and own is None:
+                continue
+            if own is not None:
+                ce = own
+            if ce != key and is_accent_target(c):
+                out.append(c)
+            walk(c, ce)
+    walk(root, root.property("_accent"))
+    return out
+
+
+class AccentRestyler(QObject):
+    """Fila de widgets que precisam da folha de destaque atual. Cada folha trocada faz o Qt refazer o layout da página
+    na volta seguinte do loop (~150 ms, inevitável), então a fila só anda com o usuário parado (sem mexer o mouse, rodar,
+    clicar ou digitar há 1 s e sem rolagem suave) e em lotes grandes (1–2 relayouts); se ele voltar a mexer, pausa."""
+    BUDGET = 0.05
+    IDLE = 1.0
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._queue: dict[int, object] = {}
+        self._timer = QTimer(self, singleShot=True, interval=0)
+        self._timer.timeout.connect(self._run)
+
+    @property
+    def pending(self) -> int:
+        return len(self._queue)
+
+    def enqueue(self, widgets):
+        for w in widgets:
+            self._queue[id(w)] = w  # dedup por widget
+        if self._queue and not self._timer.isActive():
+            self._timer.start(0)
+
+    def drop_under(self, root):
+        """Página saindo: o que é dela sai da fila."""
+        import shiboken6
+        for k, w in list(self._queue.items()):
+            try:
+                if not shiboken6.isValid(w) or w is root or root.isAncestorOf(w):
+                    del self._queue[k]
+            except RuntimeError:
+                del self._queue[k]
+
+    def flush(self):
+        """Aplica tudo de uma vez (testes)."""
+        while self._queue:
+            self._run(budget=None)
+
+    def _run(self, budget=BUDGET):
+        import time
+
+        import shiboken6
+        if budget is not None:
+            from . import mouse, smooth_scroll
+            if mouse.idle_for(include_move=True) < self.IDLE or smooth_scroll.any_active():
+                self._timer.start(200)
+                return
+        pal = theme().current  # sempre a paleta do momento: troca no meio da fila não aplica cor velha
+        key, css = accent_key(pal), accent_qss(pal)
+        t0 = time.perf_counter()
+        while self._queue and (budget is None or time.perf_counter() - t0 < budget):
+            w = self._queue.pop(next(iter(self._queue)))
+            try:
+                if not shiboken6.isValid(w):
+                    continue
+                own = w.property("_accent")
+                if (w.styleSheet() and own is None) or own == key:
+                    continue
+                w.setStyleSheet(css)
+                w.setProperty("_accent", key)
+            except RuntimeError:
+                continue
+        if self._queue:
+            self._timer.start(0)
 
 
 THEME: Theme | None = None

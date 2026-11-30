@@ -35,9 +35,58 @@ def setup_logging():
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
+_crash_file = {"f": None}
+
+
+def install_crash_logging():
+    """Quedas deixam rastro: pilha de todas as threads em crash.log (faulthandler, inclusive acesso
+    inválido à memória dentro do Qt), exceções Python não tratadas e mensagens graves do Qt no app.log."""
+    import faulthandler
+    import threading
+    import time
+    from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+    f = open(data_dir() / "crash.log", "a", encoding="utf-8", buffering=1)
+    f.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} app aberto (pid {os.getpid()}) ====\n")
+    faulthandler.enable(file=f, all_threads=True)
+    _crash_file["f"] = f
+    if sys.stderr is None:  # pythonw: sem console; "Fatal Python error" e avisos do FFmpeg iriam para o nada
+        try:
+            err = data_dir() / "stderr.log"
+            if err.exists() and err.stat().st_size > 2_000_000:
+                err.unlink()
+            fd = os.open(str(err), os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+            os.dup2(fd, 2)
+            sys.stderr = open(2, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)
+            sys.stderr.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} app aberto (pid {os.getpid()}) ====\n")
+        except OSError:
+            pass
+
+    def excepthook(t, v, tb):
+        log.critical("exceção não tratada", exc_info=(t, v, tb))
+    sys.excepthook = excepthook
+    threading.excepthook = lambda a: log.critical("exceção não tratada na thread %s", a.thread and a.thread.name,
+                                                  exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+    levels = {QtMsgType.QtWarningMsg: logging.WARNING, QtMsgType.QtCriticalMsg: logging.ERROR,
+              QtMsgType.QtFatalMsg: logging.CRITICAL}
+
+    def qt_messages(kind, ctx, msg):
+        lvl = levels.get(kind)
+        if lvl is not None:
+            logging.getLogger("qt").log(lvl, "%s (%s:%s)", msg, ctx.file or "?", ctx.line)
+            if lvl == logging.CRITICAL:  # qFatal aborta logo em seguida: garante que a linha chegou ao disco
+                for h in logging.getLogger().handlers:
+                    h.flush()
+    qInstallMessageHandler(qt_messages)
+
+
 def _hard_exit():
     """Encerra sem rodar a finalização das DLLs (o FFmpeg/QtMultimedia pode dar access violation no
     ExitProcess com threads de áudio vivas). Estado e logs já foram gravados antes de chegar aqui."""
+    try:  # o TerminateProcess abaixo não é queda: não registrar no crash.log
+        import faulthandler
+        faulthandler.disable()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         import ctypes
         k32 = ctypes.windll.kernel32
@@ -84,9 +133,15 @@ class App:
     def __init__(self, argv):
         self.qapp = QApplication(argv)
         self._gc_timers = main_thread_gc(self.qapp)
-        self.qapp.setApplicationName("YouTube Music Leve")
+        self.qapp.setApplicationName("YouTube Music Light")
         self.qapp.setQuitOnLastWindowClosed(False)
         load_fonts()
+        from PySide6.QtGui import QFont
+        from .ui.style import FONT
+        base = QFont(FONT)  # fonte padrão do app (Manrope, com Segoe UI de reserva) aplicada UMA vez, aqui
+        # (sem setFamilies: lista de famílias deixava a criação dos widgets bem mais lenta)
+        base.setPointSize(10)
+        self.qapp.setFont(base)
         from .ui import mouse
         self._mouse = mouse.install(self.qapp)  # mão nos clicáveis, botões laterais, roda e hover (app inteiro)
         self.qapp.setStyleSheet(QSS)  # única aplicação global (custa ~2,5 s); depois só folhas por widget
@@ -133,7 +188,9 @@ class App:
         self.api = Api()
         self.resolver = Resolver()
         self.backend = DualBackend()  # o 2º player só é criado no primeiro crossfade
-        self.ctl = PlayerController(self.api, self.resolver, self.backend)
+        from .audio_cache import AudioCache
+        self.audio_cache = AudioCache()  # cópia local: queda no meio continua do disco; próxima toca do disco
+        self.ctl = PlayerController(self.api, self.resolver, self.backend, cache=self.audio_cache)
         self.ctl.set_normalize(self.settings.value("audio/normalize", "true") == "true")
         try:
             self.ctl.set_crossfade(float(self.settings.value("audio/crossfade", 0)))
@@ -142,6 +199,8 @@ class App:
         self.ctl.set_autoplay(self.settings.value("player/autoplay", "true") != "false")
         self.smtc = smtc.create()
         self.win = MainWindow(self.api, self.ctl)
+        from . import taskbar  # ao fixar na barra de tarefas, o Windows precisa saber reabrir o app (e com o logo)
+        taskbar.set_window_properties(int(self.win.winId()))
         self.win.quit_requested.connect(self.quit)
         self.win.setting_applier = self.apply_setting
         self.win.settings_state = self.settings_state
@@ -150,7 +209,9 @@ class App:
         self._wire_history()
         self._tray()
         self._restore()
-        QTimer.singleShot(1500, self.ctl.warm)  # yt-dlp pronto antes do 1º clique (tira ~4 s da 1ª música)
+        QTimer.singleShot(4000, self.ctl.warm)  # yt-dlp importado antes do 1º clique (sem extração: leve)
+        from . import auth
+        self.win.start_splash(bool(auth.load()))  # cobre a janela até o Início ficar pronto
         self.win.account.start()
         self._autosave = QTimer(interval=30_000)
         self._autosave.timeout.connect(self.save)
@@ -233,10 +294,10 @@ class App:
         self.tray.setContextMenu(m)
         self._tray_menu = m
         self.tray.activated.connect(self._tray_click)
-        self.tray.setToolTip("YouTube Music Leve")
+        self.tray.setToolTip("YouTube Music Light")
         self.ctl.state_changed.connect(lambda st: self._a_toggle.setText("Pausar" if st == "playing" else "Tocar"))
         self.ctl.track_changed.connect(lambda e: self.tray.setToolTip(
-            (f"{e.track.title} — {e.track.artist_text}" if e else "YouTube Music Leve")[:120]))
+            (f"{e.track.title} — {e.track.artist_text}" if e else "YouTube Music Light")[:120]))
         self.tray.show()
 
     def _tray_click(self, reason):
@@ -305,6 +366,8 @@ class App:
         geo = self.settings.value("window/geometry")
         if geo is not None:
             self.win.restoreGeometry(geo)
+            if self.win.isFullScreen():  # fechou em tela cheia: abre normal (com barra de título, minimizar e tudo)
+                self.win.setWindowState(self.win.windowState() & ~Qt.WindowState.WindowFullScreen)
         # A seguir / Letra / Relacionados começa sempre fechado: abre só pelo botão da fila (ou Ctrl+L)
         self.win.panel.hide()
         self.win.bar.b_panel.setChecked(False)
@@ -317,8 +380,10 @@ class App:
 
     def save(self):
         try:
-            self.settings.setValue("window/geometry", self.win.saveGeometry())
+            if not getattr(self.win, "_np_full", False):  # em tela cheia mantém a geometria de antes (e não mexe na janela)
+                self.settings.setValue("window/geometry", self.win.saveGeometry())
             self.settings.setValue("player/snapshot", json.dumps(self.ctl.snapshot(), ensure_ascii=False))
+            self.win.nav_stats.save()
             self.settings.sync()
             prefs = getattr(self.win, "_prefs", None)  # histórico de busca, posição do mini
             if prefs is not None:
@@ -340,6 +405,11 @@ class App:
                 except AttributeError:
                     pass
             self.resolver.shutdown()
+            from . import video
+            if video._RESOLVER is not None:
+                video._RESOLVER.shutdown()
+            if getattr(self, "audio_cache", None) is not None:
+                self.audio_cache.shutdown()
             self.smtc.close()
             self.smtc.release()
             import gc
@@ -370,7 +440,8 @@ class App:
 
 def main():
     setup_logging()
-    try:  # barra de tarefas: agrupa como "YouTube Music Leve" (ícone do app), não como Python
+    install_crash_logging()
+    try:  # barra de tarefas: agrupa como "YouTube Music Light" (ícone do app), não como Python
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("YouTubeMusicLeve.App")
     except (AttributeError, OSError):

@@ -105,7 +105,8 @@ def awin(qtbot, sync_dispatch, caplog):
 
 
 def btn(page, text):
-    return [b for b in page.findChildren(QPushButton) if b.text() == text][0]
+    """Botão pelo texto ou, nos botões de ícone do cabeçalho, pelo nome no tooltip."""
+    return [b for b in page.findChildren(QPushButton) if text in (b.text(), b.toolTip())][0]
 
 
 @pytest.mark.parametrize("tab", ["playlists", "songs", "liked", "albums", "artists", "subscriptions",
@@ -156,10 +157,10 @@ def test_session_expired_marks_account(awin):
 def test_track_menu_add_to_playlist(awin):
     awin.navigate("library", tab="songs")
     t = lists(awin.page)[0].tracks[2]
-    awin._chosen["pick"] = "Adicionar a uma playlist/Minha lista"
+    awin._chosen["pick"] = "Salvar na playlist/Minha lista"
     awin.track_menu(t, QPoint())
     assert ("add_to_playlist", ("PLmine", ["s2"])) in awin.api.calls
-    assert "Adicionar a uma playlist/Músicas que gostei" not in awin._chosen["labels"]  # só playlists próprias
+    assert "Salvar na playlist/Músicas que gostei" not in awin._chosen["labels"]  # só playlists próprias
     awin._chosen["pick"] = "Curtir"
     awin.track_menu(t, QPoint())
     assert ("rate_song", ("s2", "LIKE")) in awin.api.calls
@@ -170,7 +171,9 @@ def test_own_playlist_edit_delete_remove(awin, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     awin.navigate("playlist", "PLmine")
     page = awin.page
-    assert btn(page, "Editar") and btn(page, "Excluir")
+    awin._chosen.pop("pick", None)
+    btn(page, "Mais opções").click()                      # Editar e Excluir ficam no menu ⋯
+    assert "Editar" in awin._chosen["labels"] and "Excluir" in awin._chosen["labels"]
     tl = lists(page)[0]
     awin._chosen["pick"] = "Remover desta playlist"
     tl.menu.emit(1, QPoint())
@@ -178,10 +181,12 @@ def test_own_playlist_edit_delete_remove(awin, monkeypatch):
     assert [t.video_id for t in tl.tracks] == ["s0", "s2", "s3"]
     monkeypatch.setattr(dialogs.PlaylistDialog, "exec", lambda self: dialogs.QDialog.DialogCode.Accepted)
     monkeypatch.setattr(dialogs.PlaylistDialog, "values", lambda self: ("Novo nome", "desc", "UNLISTED"))
-    btn(page, "Editar").click()
+    awin._chosen["pick"] = "Editar"
+    btn(page, "Mais opções").click()
     assert ("edit_playlist", ("PLmine", "Novo nome", "desc", "UNLISTED")) in awin.api.calls
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    btn(awin.page, "Excluir").click()
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    awin._chosen["pick"] = "Excluir"
+    btn(awin.page, "Mais opções").click()
     assert ("delete_playlist", ("PLmine",)) in awin.api.calls and awin.page.route[0] == "library"
 
 
@@ -190,7 +195,7 @@ def test_foreign_playlist_save_and_album_save(awin):
     b = btn(awin.page, "Salvar na biblioteca")
     b.click()
     assert awin.api.calls[-1][0] == "rate_playlist" and awin.api.calls[-1][1][1] == "LIKE"
-    assert b.text() == "Na biblioteca ✓"
+    assert b.isChecked() and b.toolTip() == "Na biblioteca"   # marcador cheio
     awin.navigate("album", "MPREx")
     btn(awin.page, "Salvar na biblioteca").click()
     assert awin.api.calls[-1][0] == "rate_playlist"
@@ -254,3 +259,24 @@ def test_speed_button_only_for_episodes(awin):
     awin.navigate("album", "MPREx")
     lists(awin.page)[0].play.emit(0)
     assert bar.b_speed.isHidden()
+
+
+def test_podcast_save_menu_description_and_filters(awin):
+    """Podcast: Salvar/Salvo na biblioteca, ⋮ (procurar, remover, compartilhar), descrição e filtros de episódio."""
+    awin.navigate("podcast", "MPSPPLabc")
+    page = awin.page
+    page.b_save.click()
+    assert ("rate_playlist", ("PLabc", "INDIFFERENT" if not page.b_save.isChecked() else "LIKE")) in awin.api.calls
+    eps = page._eps
+    awin.ctl.ep_progress[eps[0].video_id] = 60_000                          # um começado
+    page._set_filter("progress")
+    assert [t.video_id for t in page._ep_list.tracks] == [eps[0].video_id]
+    page._set_filter("plain")
+    assert eps[0].video_id not in [t.video_id for t in page._ep_list.tracks]
+    page._set_filter(None)
+    page._ep_old_first = True
+    page._apply_eps()
+    assert page._ep_list.tracks[0].video_id == eps[-1].video_id               # mais antigos primeiro
+    page._show_search()
+    page.ep_search.setText(eps[1].title[:6])
+    assert eps[1] in page._ep_list.tracks

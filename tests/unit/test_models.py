@@ -109,3 +109,38 @@ def test_quality_setting():
     assert stream.get_quality() == "low" and stream.QUALITY_FORMATS["low"].startswith("249")
     stream.set_quality("invalida")
     assert stream.get_quality() == "high"
+
+
+def test_top_result_artist_without_browse_id_uses_artist_id():
+    """Busca: o "Melhor resultado" de artista pode vir sem browseId (só em artists[0].id) — não pode abrir sem id."""
+    from ytmusic_leve.models import item_kind
+    top = {"category": "Top result", "resultType": "artist", "browseId": None, "artist": None,
+           "artists": [{"name": "The Mönic", "id": "UCzZ5VR9sFDQO0EA4NsRsb5A"}]}
+    assert item_kind(top) == ("artist", "UCzZ5VR9sFDQO0EA4NsRsb5A")
+    assert item_kind({"resultType": "artist", "browseId": None, "artists": [{"name": "X", "id": None}]}) == ("none", None)
+
+
+def test_search_play_counts_are_not_artists():
+    """Busca sem filtro: músicas sob o cartão do artista vêm sem artista e com "Tocou X vezes" no lugar."""
+    from ytmusic_leve.api import fix_top_result_children
+    res = [{"category": "Top result", "resultType": "artist", "artists": [{"name": "The Mönic", "id": "UCm"}]},
+           {"category": None, "resultType": "song", "title": "Calafrio", "artists": [{"name": "Tocou 32\xa0mil vezes", "id": None}]},
+           {"category": "Músicas", "resultType": "song", "title": "Nocaute",
+            "artists": [{"name": "The Mönic", "id": "UCm"}, {"name": "Tocou 33\xa0mil vezes", "id": None}]},
+           {"category": "Músicas", "resultType": "song", "title": "Duo",
+            "artists": [{"name": "A", "id": "UCa"}, {"name": "B", "id": None}]}]
+    out = fix_top_result_children(res)
+    assert [a["name"] for a in out[1]["artists"]] == ["The Mönic"]       # filho do cartão: artista do cartão
+    assert [a["name"] for a in out[2]["artists"]] == ["The Mönic"]       # contagem extra removida
+    assert [a["name"] for a in out[3]["artists"]] == ["A", "B"]          # parceiro sem id continua
+
+
+def test_artist_top_songs_keep_play_count():
+    """Top músicas do artista: "Tocou 32 mil vezes" (coluna que o ytmusicapi descartava) vira Track.plays."""
+    from ytmusicapi.parsers import playlists as PL
+
+    import ytmusic_leve.api  # noqa: F401 - instala a leitura
+    from ytmusic_leve.models import make_track
+    assert getattr(PL.parse_playlist_item, "_keeps_plays", False)
+    t = make_track({"videoId": "a", "title": "Calafrio", "plays": "Tocou 32 mil vezes"})
+    assert t.plays == "Tocou 32 mil vezes" and "plays" not in t.to_dict()

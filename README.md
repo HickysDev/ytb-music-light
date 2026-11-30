@@ -1,4 +1,4 @@
-# YouTube Music Leve
+# YouTube Music Light
 
 Cliente desktop nativo do YouTube Music para Windows 11, sem navegador embutido (sem WebView). A interface é Qt Widgets e o áudio sai pelo backend FFmpeg do Qt Multimedia.
 

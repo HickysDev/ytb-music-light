@@ -39,7 +39,7 @@ def test_play_uses_visible_list(win):
     win.navigate("album", "MPREx")
     bar = bar_of(win.page)
     bar.sort.setCurrentIndex(4)  # duração
-    [b for b in win.page.findChildren(QPushButton) if b.text() == "Tocar"][0].click()
+    [b for b in win.page.findChildren(QPushButton) if b.toolTip() == "Tocar"][0].click()
     assert [e.track.video_id for e in win.ctl.queue.entries] == [t.video_id for t in bar.visible()]
 
 
@@ -77,10 +77,11 @@ def test_search_history(win):
     assert len(win.search_history()) == 20
     win.search.clear()
     win.show_search_history()
-    assert win._sugg_model.stringList()[-1] == win.CLEAR_HISTORY
-    win._completer_pick(win.CLEAR_HISTORY)
+    pop = win.search_popup
+    assert pop.isVisible() and pop.mode == "recent" and len(pop.items) == 5   # só as 5 mais recentes
+    pop.clear_btn.click()                                # "Limpar" no cabeçalho
     QApplication.processEvents()
-    assert win.search_history() == []
+    assert win.search_history() == [] and not pop.isVisible()
 
 
 # ---------------------------------------------------------------- atalhos
@@ -144,7 +145,7 @@ def test_now_playing_lyrics_live_in_panel(win):
     assert win.now_playing_visible() and win.panel.isVisible() and win.panel.tabs.currentIndex() == 1
     from ytmusic_leve.lyrics import parse_lyrics
     ly = parse_lyrics(fx("lyrics"))
-    assert win.panel.lyr_list.count() == (len(ly.lines) if ly.synced else len(ly.text.split("\n")))
+    assert win.panel.lyr_view.count() == (len(ly.lines) if ly.synced else len(ly.text.split("\n")))
     win.navigate("explore")  # navegar sai da tela
     assert not win.now_playing_visible()
 
@@ -240,9 +241,9 @@ def test_typing_hides_history(win):
     win._remember_search("coldplay")
     win.search.clear()
     win.show_search_history()
-    assert win._sugg_model.stringList()
+    assert win.search_popup.isVisible() and win.search_popup.mode == "recent"
     win._on_search_edited("a")
-    assert win._sugg_model.stringList() == []
+    assert not win.search_popup.isVisible()
 
 
 def test_quit_works_without_console(monkeypatch):

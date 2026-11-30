@@ -12,21 +12,34 @@ PANEL = "rgba(0,0,0,0.22)"
 FONT = "Manrope"
 
 QSS = f"""
-* {{ font-family: '{FONT}', 'Segoe UI'; font-size: 10pt; color: {TEXT}; }}
+* {{ color: {TEXT}; }}  /* (a fonte padrão vem de QApplication.setFont: no QSS `*` custava segundos na abertura) */
 QMainWindow {{ background: #1A150E; }}
 QWidget#root, QWidget#center, QStackedWidget {{ background: transparent; }}
 QWidget#sidebar {{ background: transparent; }}
 QFrame#librow {{ background: transparent; border-radius: 10px; }}
+QPushButton#topicon {{ background: transparent; border: none; border-radius: 18px; min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; padding: 0; }}
+QPushButton#topicon:hover {{ background: {HOVER}; }}
+QPushButton#topicon:checked {{ background: {RAISED}; }}
+QPushButton#avatarbtn {{ background: #F0CF9C; color: #2C2315; border: none; border-radius: 17px; min-width: 34px; max-width: 34px; min-height: 34px; max-height: 34px; padding: 0; font-weight: 800; font-size: 11pt; }}
+QPushButton#avatarbtn:hover {{ background: #F6DDB4; }}
 QToolButton#cardplay {{ background: rgba(14,11,8,0.82); border: none; border-radius: 20px; }}
 QToolButton#cardplay:hover {{ background: rgba(14,11,8,0.95); }}
 QToolButton#cardmore {{ background: rgba(14,11,8,0.55); border: none; border-radius: 15px; }}
 QToolButton#cardmore:hover {{ background: rgba(14,11,8,0.85); }}
 QToolButton#cararrow {{ background: rgba(20,16,12,0.82); border: none; border-radius: 19px; }}
 QToolButton#cararrow:hover {{ background: rgba(60,52,44,0.95); }}
+QPushButton#hdalt {{ background: rgba(255,255,255,0.12); border: none; border-radius: 30px; min-width: 60px; max-width: 60px; min-height: 60px; max-height: 60px; padding: 0; }}
+QPushButton#hdalt:hover {{ background: rgba(255,255,255,0.2); }}
+QPushButton#hdmini {{ background: rgba(255,255,255,0.07); border: none; border-radius: 20px; min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px; padding: 0; }}
+QPushButton#hdmini:hover {{ background: rgba(255,255,255,0.15); }}
+QPushButton#hdmini:checked {{ background: rgba(255,255,255,0.07); }}
 QToolButton#rowplay {{ background: rgba(255,255,255,0.14); border: none; border-radius: 15px; }}
 QToolButton#rowplay:hover {{ background: rgba(255,255,255,0.26); }}
 QFrame#librow:hover {{ background: {HOVER}; }}
 QLabel#librowtitle {{ font-weight: 700; }}
+QLabel#libmoreplus {{ font-weight: 800; }}
+QFrame#libmore {{ background: rgba(255,255,255,0.05); border-radius: 10px; margin: 2px 4px 0 4px; }}
+QFrame#libmore:hover {{ background: {HOVER}; }}
 QPushButton#libhead {{ background: transparent; text-align: left; padding: 4px 8px; font-size: 9.5pt; font-weight: 700; color: {MUTED}; }}
 QPushButton#libhead:hover {{ color: {TEXT}; }}
 QPushButton#libadd {{ background: transparent; border-radius: 12px; padding: 0 8px; font-size: 13pt; color: {MUTED}; }}

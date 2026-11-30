@@ -29,7 +29,7 @@ def test_card_overlay_buttons(win, monkeypatch):
     assert c.b_play is None                                     # criados só no 1º hover (página monta rápido)
     enter(c)
     assert not c.b_play.isHidden() and not c.b_more.isHidden()
-    c.b_play.click()
+    QTest.mouseClick(c.b_play, Qt.MouseButton.LeftButton)
     assert played == [item] and opened == []                    # ▶ toca, não abre a página
     c.b_more.click()
     assert menus == [item]
@@ -38,14 +38,14 @@ def test_card_overlay_buttons(win, monkeypatch):
     art = page.card_for({"artist": "Banda", "browseId": "UCx", "subscribers": "1", "thumbnails": []})
     art.setParent(page.body)
     enter(art)
-    assert not art.b_play.isHidden() and art.b_more.isHidden()   # artista: sem menu, então sem ⋮
+    assert not art.b_play.isHidden() and not art.b_more.isHidden()   # artista agora também tem o menu ⋮
 
 
 def test_play_item_for_each_kind(win, monkeypatch):
     calls = []
     monkeypatch.setattr(win, "play_track", lambda t: calls.append(("track", t.video_id)))
-    monkeypatch.setattr(win, "play_list", lambda tr, i, shuffle=None, origin="": calls.append(("list", [t.video_id for t in tr], origin, [t.is_episode for t in tr])))
-    monkeypatch.setattr(win, "play_watch", lambda pid, radio=False, origin="": calls.append(("watch", pid, origin)))
+    monkeypatch.setattr(win, "play_list", lambda tr, i, shuffle=None, origin="", **_kw: calls.append(("list", [t.video_id for t in tr], origin, [t.is_episode for t in tr])))
+    monkeypatch.setattr(win, "play_watch", lambda pid, radio=False, origin="", **_kw: calls.append(("watch", pid, origin)))
     win.play_item({"videoId": "v1", "title": "Faixa"})
     assert calls[-1] == ("track", "v1")
     win.api.playlist = lambda pid, limit=200: {"tracks": [song(1), song(2)]}
@@ -220,7 +220,7 @@ def test_bar_now_playing_and_queue_names_are_links(awin, qtbot):
               album={"name": "Popular Monster", "id": "MPREp"}, duration=200)
     awin.ctl.play_tracks([t, Track("v2", "Outra", artists=[{"name": "Banda", "id": "UCb"}], duration=100)], 0)
     bar = awin.bar.artist
-    assert bar.plain_text() == "Falling In Reverse, Corey Taylor • Popular Monster"
+    assert bar.plain_text() == "Falling In Reverse, Corey Taylor • Popular Monster"   # "artista • álbum"
     bar.linkActivated.emit("artist:UCc")
     assert awin.page.route[:2] == ("artist", ("UCc",))
     bar.linkActivated.emit("album:MPREp")
@@ -238,3 +238,50 @@ def test_bar_now_playing_and_queue_names_are_links(awin, qtbot):
     assert set(z) == {"link:artist:UCb"}                      # fila: só os links, sem ▶/👍/⋮
     QTest.mouseClick(q.viewport(), Qt.MouseButton.LeftButton, pos=z["link:artist:UCb"].center())
     assert awin.page.route[:2] == ("artist", ("UCb",))
+
+
+def test_link_label_shows_hand_cursor_on_link(qtbot):
+    """Barra de baixo / Tocando agora: mão sobre o nome (o redesenho do sublinhado não pode apagá-la)."""
+    from ytmusic_leve.ui.widgets import LinkLabel
+    lab = LinkLabel()
+    qtbot.addWidget(lab)
+    lab.resize(400, 24)
+    lab.set_track(Track("v", "T", artists=[{"name": "Don Toliver", "id": "UCd"}], album={"name": "GTA VI", "id": "MPREg"}))
+    lab.show()
+    lab.linkHovered.emit("album:MPREg")
+    assert lab.cursor().shape() == Qt.CursorShape.PointingHandCursor and "underline" in lab.text()
+    lab.linkHovered.emit("")
+    assert lab.cursor().shape() != Qt.CursorShape.PointingHandCursor and "underline" not in lab.text()
+
+
+
+def test_bar_hides_album_line_without_album(awin):
+    awin.ctl.play_tracks([Track("ep", "Episódio", artists=[{"name": "Pod", "id": None}], duration=100)], 0)
+    assert awin.bar.artist.plain_text() == "Pod"                          # sem álbum: só o artista
+
+
+def test_card_shows_now_playing_and_toggles(win, monkeypatch):
+    """▶ do card toca sem abrir a página: o próprio card passa a mostrar que está tocando."""
+    win.navigate("home")
+    page = win.page
+    win.api.playlist = lambda pid, limit=200: {"tracks": [song(1), song(2)]}
+    item = {"title": "Lista", "playlistId": "PLx", "thumbnails": []}
+    other = {"title": "Outra", "playlistId": "PLy", "thumbnails": []}
+    c, o = page.card_for(item), page.card_for(other)
+    for x in (c, o):
+        x.setParent(page.body)
+        x.show()
+    QTest.mouseClick(c._ensure_overlay() or c.b_play, Qt.MouseButton.LeftButton)
+    assert win.ctl.state == "loading" and c.is_now and not o.is_now
+    assert not c.b_play.isHidden() and c.b_play.state == "loading"      # visível sem o mouse em cima
+    win.ctl.resolver.ok(win.ctl.current.track.video_id)
+    win.ctl.backend.sim_start()
+    assert c.b_play.state == "playing"                                    # equalizador animado
+    QTest.mouseClick(c.b_play, Qt.MouseButton.LeftButton)                 # tocando: clicar pausa…
+    win.ctl.backend.playing.emit(False)
+    assert win.ctl.state == "paused" and c.b_play.state == "paused"
+    n = len(win.api.calls)
+    QTest.mouseClick(c.b_play, Qt.MouseButton.LeftButton)                 # …e continua, sem recomeçar a lista
+    assert not any(k == "playlist" for k, _ in win.api.calls[n:])
+    win.play_track(Track("zz", "Outra coisa", duration=10))               # tocou outra coisa: desmarca
+    assert not c.is_now

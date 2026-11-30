@@ -128,8 +128,9 @@ class FakeResolver(QObject):
         self.requests = []
         self.preloads = []
 
-    def request(self, vid, force=False):
+    def request(self, vid, force=False, alt=False):
         self.requests.append((vid, force))
+        self.alts = getattr(self, "alts", []) + [alt]
 
     def preload(self, ids):
         self.preloads.append(list(ids))
@@ -189,3 +190,11 @@ def ctl(request, qapp, sync_dispatch):
     c = PlayerController(api, res, backend)
     c._fakes = (api, res, be)
     return c
+
+
+
+@pytest.fixture(autouse=True)
+def _short_recovery(monkeypatch):
+    """Testes antigos: 2 recuperações sem espera (o comportamento de antes). Testes novos sobrescrevem."""
+    from ytmusic_leve import player
+    monkeypatch.setattr(player, "RECOVER_DELAYS_MS", (0, 0))

@@ -43,19 +43,24 @@ def test_theme_emits_only_on_noticeable_change(qapp):
 
 
 def test_no_global_restyle_and_page_restyled_once(win, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QLabel
     calls = []
     monkeypatch.setattr(QApplication, "setStyleSheet", lambda self, s: calls.append(s))
     win.navigate("explore")
     old_page = win.page
+    muted = QLabel("x")
+    muted.setObjectName("muted")
+    old_page.lay.addWidget(muted)
     page_calls = []
     orig = type(win.page).setStyleSheet
     monkeypatch.setattr(type(win.page), "setStyleSheet", lambda self, s: (page_calls.append(self), orig(self, s)))
     for c in ("#99CCFF", "#FF9999", "#99FF99", "#CC99FF"):  # pula faixas rápido
         theme().set_palette(Palette(accent=c))
     qtbot.wait(400)
+    win._restyler.flush()
     assert calls == []                          # nenhuma folha global
-    assert page_calls == [old_page]             # um único restyle, só na página atual
-    assert "#CC99FF".lower() in old_page.styleSheet().lower()
+    assert page_calls == []                     # a página inteira não é repolida (custava 0,6–0,9 s)
+    assert "#cc99ff" in muted.styleSheet().lower()   # só quem usa o destaque recebe a cor nova
     win.navigate("home")                        # página nova já nasce com o destaque atual
     assert "#cc99ff" in win.page.styleSheet().lower()
 
@@ -173,8 +178,8 @@ def test_artist_banner_and_about(win):
     from PySide6.QtWidgets import QLabel
     assert len(win.page.findChildren(Banner)) == 1
     h2 = [lb.text() for lb in win.page.findChildren(QLabel) if lb.objectName() == "h2"]
-    assert "Sobre" in h2 and "Músicas" in h2
-    buttons = [b.text() for b in win.page.banner.findChildren(QPushButton)]
+    assert "Sobre" in h2 and "Top músicas" in h2
+    buttons = [b.toolTip() for b in win.page.banner.findChildren(QPushButton)]
     assert "Aleatório" in buttons and "Rádio" in buttons
 
 

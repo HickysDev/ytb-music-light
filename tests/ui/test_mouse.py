@@ -136,7 +136,7 @@ def play(w):
 
 def test_right_click_current_track_in_bar_and_now_playing(awin):
     play(awin)
-    QApplication.sendEvent(awin.bar, _ctx(awin.bar, QPoint(4, 4)))
+    QApplication.sendEvent(awin.bar, _ctx(awin.bar, QPoint(300, 50)))  # área vazia ao lado do tempo
     assert "Iniciar rádio" in awin._chosen["labels"]
     awin._chosen.clear()
     QApplication.sendEvent(awin.bar, _ctx(awin.bar, awin.bar.b_play.geometry().center()))
@@ -200,3 +200,14 @@ def test_carousel_ignores_wheel_and_moves_with_arrows(qtbot):
     assert bar.value() < bar.maximum()
     QApplication.sendEvent(car, QEvent(QEvent.Type.Leave))
     assert not car.b_next.isVisible() and not car.b_prev.isVisible()
+
+
+def test_jump_slider_click_goes_to_point(qtbot):
+    from ytmusic_leve.ui.widgets import JumpSlider
+    s = JumpSlider(Qt.Orientation.Horizontal)
+    qtbot.addWidget(s)
+    s.setRange(0, 100)
+    s.resize(200, 20)
+    s.show()
+    QTest.mouseClick(s, Qt.MouseButton.LeftButton, pos=QPoint(150, 10))
+    assert 70 <= s.value() <= 80                       # foi para o ponto, não andou uma "página"
