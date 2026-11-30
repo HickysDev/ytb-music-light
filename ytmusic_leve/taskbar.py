@@ -57,6 +57,8 @@ def _string_variant(ole32, text: str) -> _PropVariant:
 
 def relaunch_command() -> str:
     """Linha de comando que reabre o app (a janela normal, sem --hidden), de qualquer pasta."""
+    if getattr(sys, "frozen", False):  # executável (PyInstaller)
+        return f'"{sys.executable}"'
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")
     exe = pyw if pyw.exists() else exe

@@ -4,3 +4,6 @@ __pycache__/
 scratch/
 shots/
 .pytest_cache/
+dist/
+build/
+*.spec

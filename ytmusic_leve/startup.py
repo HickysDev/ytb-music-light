@@ -11,6 +11,8 @@ LAUNCHER = Path(__file__).resolve().parents[1] / "ytmusic_leve_launcher.pyw"
 
 
 def command() -> str:
+    if getattr(sys, "frozen", False):  # executável (PyInstaller): abre direto, só na bandeja
+        return f'"{sys.executable}" --hidden'
     exe = Path(sys.executable)
     pythonw = exe.with_name("pythonw.exe") if exe.name.lower() == "python.exe" else exe
     return f'"{pythonw}" "{LAUNCHER}"'
