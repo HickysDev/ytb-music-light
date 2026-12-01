@@ -1,6 +1,6 @@
 ﻿; Gera dist\YouTube-Music-Light-Setup.exe (rode antes o build_exe.ps1).
 #define AppName "YouTube Music Light"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 #define AppExe "YouTube Music Light.exe"
 
 [Setup]
