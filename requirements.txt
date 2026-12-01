@@ -1,0 +1,11 @@
+ytmusicapi
+yt-dlp
+yt-dlp-ejs
+PySide6-Essentials
+PySide6-Addons
+winrt-runtime
+winrt-Windows.Media
+winrt-Windows.Media.Playback
+winrt-Windows.Storage.Streams
+winrt-Windows.Foundation
+psutil

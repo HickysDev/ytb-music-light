@@ -64,6 +64,11 @@ class AccountBox(QWidget):
         self.expired = False
         self.offline = False
         self._gen = 0  # muda a cada login/logout: respostas de uma geração anterior são descartadas
+        self.dlg = None            # janela de entrada (ui/login_dialog.py), enquanto aberta
+        self._cancelled = False    # o usuário desistiu (fechou a janela / Cancelar)
+        self._restart = False      # "Tentar de novo": reinicia o login quando o processo terminar
+        self._step = 0             # etapa do login em andamento (0 abrindo, 1 esperando, 2 concluindo)
+        self._finishing = False    # os cookies já chegaram: fechar a janela não cancela mais
 
     # ---------------------------------------------------------------- estado
     def start(self):
@@ -90,6 +95,7 @@ class AccountBox(QWidget):
             self.expired = False
             self.offline = False
             self.name.setText(nm)
+            self._remember(nm, info.get("accountPhotoUrl"))
             self.name.setToolTip(info.get("channelHandle") or "")
             self.handle.setText(info.get("channelHandle") or "")
             self.avatar.setText(nm[:1].upper())
@@ -188,16 +194,74 @@ class AccountBox(QWidget):
             self.win.exec_menu(m, below - QPoint(m.sizeHint().width(), 0))
             m.deleteLater()
             return
-        m = QMenu(self)
-        m.addAction("Entrar com a conta Google (abre seu navegador)…", self.login_window)
-        m.addAction("Entrar colando cabeçalhos (alternativa)…", self.login_paste)
-        self.win.exec_menu(m, below - QPoint(m.sizeHint().width(), 0))
-        m.deleteLater()
+        self.show_login()
+
+    # ---------------------------------------------------------------- janela de entrada
+    def _remember(self, name, photo):
+        """Guarda o nome/foto da conta: com a sessão expirada, a janela mostra "Continuar como <nome>"."""
+        prefs = getattr(self.win, "_prefs", None)
+        if prefs is not None:
+            prefs.setValue("account/name", name or "")
+            prefs.setValue("account/photo", photo or "")
+
+    def _remembered(self):
+        prefs = getattr(self.win, "_prefs", None)
+        if prefs is None:
+            return None, None
+        return (str(prefs.value("account/name", "")) or None), (str(prefs.value("account/photo", "")) or None)
+
+    def show_login(self):
+        """Abre a janela de entrada (ou a traz para frente se já estiver aberta)."""
+        if self.dlg is not None:
+            self.dlg.raise_()
+            self.dlg.activateWindow()
+            return self.dlg
+        from .login_dialog import LoginDialog
+        name, photo = self._remembered()
+        dlg = self.dlg = LoginDialog(self.win, name, photo, expired=self.expired)
+        dlg.google.connect(self.login_window)
+        dlg.paste.connect(self._paste_from_dialog)
+        dlg.cancel.connect(self.cancel_login)
+        dlg.retry.connect(self.retry_login)
+        dlg.finished.connect(self._dlg_closed)
+        if self.proc is not None:
+            dlg.show_progress(self._step)
+        dlg.open()
+        return dlg
+
+    def _dlg_closed(self, *_):
+        dlg, self.dlg = self.dlg, None
+        if dlg is not None:
+            dlg.deleteLater()
+        if self.proc is not None and not self._finishing:
+            self.cancel_login()  # fechou a janela no meio do login: encerra o navegador
+
+    def _paste_from_dialog(self):
+        if self.dlg is not None:
+            self.dlg.close()
+        self.login_paste()
+
+    def cancel_login(self):
+        self._cancelled = True
+        if self.proc is not None:
+            self.proc.kill()
+
+    def retry_login(self):
+        """"Tentar de novo": fecha o navegador atual e abre outro assim que o processo acabar."""
+        if self.proc is None:
+            self.login_window()
+            return
+        self._restart = True
+        self._cancelled = True
+        self.proc.kill()
 
     def login_window(self):
         if self.proc is not None:
             return
         self._out = b""
+        self._step, self._cancelled, self._finishing = 0, False, False
+        dlg = self.show_login() if self.dlg is None else self.dlg
+        dlg.show_progress(0)
         self.proc = QProcess(self)
         self.proc.setWorkingDirectory(str(Path(__file__).resolve().parents[2]))
         self.proc.readyReadStandardOutput.connect(self._read)
@@ -221,6 +285,14 @@ class AccountBox(QWidget):
 
     def _read(self):
         self._out += bytes(self.proc.readAllStandardOutput())
+        for line in self._out.decode("utf-8", "replace").splitlines():
+            step = {"YTML-STATUS:browser": 1, "YTML-STATUS:signed": 2}.get(line.strip())
+            if step and step > self._step:
+                self._step = step
+                if self.dlg is not None:
+                    self.dlg.set_step(step)
+                if step == 2:
+                    self._finishing = True  # já tem os cookies: fechar a janela agora não cancela mais
 
     def _finished(self, *_):
         from .main_window import busy
@@ -235,20 +307,38 @@ class AccountBox(QWidget):
             data = auth.parse_login_line(line) or data
         self._out = b""
         if not data:
-            self.win.toast("Login cancelado." if "Traceback" not in err else "O login falhou (veja app.log).")
-            if "Traceback" in err:
-                log.warning("login.py falhou: %s", err[-600:])
             self._restore_label()
+            if self._restart:
+                self._restart = False
+                self.login_window()
+                return
+            failed = "Traceback" in err
+            if failed:
+                log.warning("login.py falhou: %s", err[-600:])
+            if self._cancelled and self.dlg is not None:
+                self.dlg.close()                      # Cancelar: fecha a janela
+            elif self.dlg is not None:                # o navegador fechou / expirou / falhou: volta às boas-vindas
+                self.dlg.show_welcome("O login falhou. Tente de novo." if failed else
+                                      "O login não foi concluído. Tente de novo.")
+            self.win.toast("O login falhou (veja app.log)." if failed else "Login cancelado.")
             return
         try:
             headers = auth.headers_from_cookies(data["cookies"], data.get("user_agent") or auth.CHROME_UA)
         except ValueError as e:
             self.win.toast(str(e))
             self._restore_label()
+            if self.dlg is not None:
+                self.dlg.show_welcome(str(e))
             return
         self._apply({"headers": headers, "cookies": []})  # só os cabeçalhos são usados
+        if self.dlg is not None:
+            from PySide6.QtCore import QTimer
+            self.dlg.set_step(3)
+            QTimer.singleShot(700, lambda d=self.dlg: d.accept() if self.dlg is d else None)
 
     def login_paste(self):
+        if self.dlg is not None:
+            self.dlg.close()
         dlg = PasteDialog(self.win)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
@@ -275,6 +365,7 @@ class AccountBox(QWidget):
     def logout(self):
         self._gen += 1
         auth.clear()
+        self._remember("", "")  # saiu de propósito: não guarda quem era
         self.api.set_auth(None)
         self.expired = False
         self._show_logged_out()

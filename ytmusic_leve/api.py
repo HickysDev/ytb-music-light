@@ -302,6 +302,7 @@ class Api:
         self.hist_gen = 0   # histórico
         for name, counter in (("save_episode", "mut_gen"), ("rate_playlist", "mut_gen"), ("subscribe", "mut_gen"),
                               ("create_playlist", "mut_gen"), ("edit_playlist", "mut_gen"),
+                              ("set_playlist_cover", "mut_gen"), ("remove_playlist_cover", "mut_gen"),
                               ("delete_playlist", "mut_gen"), ("add_to_playlist", "mut_gen"),
                               ("remove_from_playlist", "mut_gen"), ("remove_history", "hist_gen"),
                               ("add_history", "hist_gen"), ("rate_song", "like_gen")):
@@ -425,6 +426,38 @@ class Api:
     def edit_playlist(self, playlist_id: str, title=None, description=None, privacy=None):
         return self._authed(lambda yt: yt.edit_playlist(playlist_id, title=title, description=description,
                                                         privacyStatus=privacy))
+
+    COVER_UPLOAD = "https://music.youtube.com/playlist_image_upload/playlist_custom_thumbnail"
+
+    def set_playlist_cover(self, playlist_id: str, jpeg: bytes):
+        """Troca a capa da playlist por uma imagem própria (JPEG quadrado, 360 px ou mais, até 15 MB).
+        Mesmo caminho do site: envio resumível (Scotty) -> id do arquivo -> ACTION_SET_CUSTOM_THUMBNAIL."""
+        def f(yt):
+            h = {k: v for k, v in yt.headers.items() if k.lower() != "content-type"}
+            start = yt._session.post(self.COVER_UPLOAD, cookies=yt.cookies, data="", headers={
+                **h, "x-goog-upload-protocol": "resumable", "x-goog-upload-command": "start",
+                "x-goog-upload-header-content-length": str(len(jpeg)), "x-goog-upload-header-content-type": "image/jpeg",
+                "content-type": "application/x-www-form-urlencoded;charset=UTF-8"})
+            url = start.headers.get("x-goog-upload-url")
+            if start.status_code >= 400 or not url:
+                raise RuntimeError("o YouTube recusou o envio da imagem")
+            up = yt._session.post(url, cookies=yt.cookies, data=jpeg, headers={
+                **h, "x-goog-upload-command": "upload, finalize", "x-goog-upload-offset": "0",
+                "content-type": "image/jpeg"})
+            blob = up.json().get("encryptedBlobId") if up.status_code < 400 else None
+            if not blob:
+                raise RuntimeError("o YouTube recusou a imagem")
+            key = {"type": "PLAYLIST_IMAGE_TYPE_CUSTOM_THUMBNAIL", "name": "studio_square_thumbnail"}
+            return yt._send_request("browse/edit_playlist", {"playlistId": playlist_id, "actions": [{
+                "action": "ACTION_SET_CUSTOM_THUMBNAIL",
+                "addedCustomThumbnail": {"imageKey": key, "playlistScottyEncryptedBlobId": blob}}]})
+        return self._authed(f)
+
+    def remove_playlist_cover(self, playlist_id: str):
+        """Volta à capa automática (a da 1ª faixa)."""
+        return self._authed(lambda yt: yt._send_request("browse/edit_playlist", {
+            "playlistId": playlist_id, "actions": [{"action": "ACTION_REMOVE_CUSTOM_THUMBNAIL", "deletedCustomThumbnail": {
+                "type": "PLAYLIST_IMAGE_TYPE_CUSTOM_THUMBNAIL", "name": "studio_square_thumbnail"}}]}))
 
     def delete_playlist(self, playlist_id: str):
         return self._authed(lambda yt: yt.delete_playlist(playlist_id))

@@ -151,11 +151,18 @@ class Login:
             "--disable-sync", "--new-window", START,
         ])
         self.job = kill_with_parent(self.proc.pid)
+        self.say("browser")  # o app mostra o andamento ao usuário
         if self.job is None:
             sys.stderr.write("aviso: não foi possível vincular o navegador a este processo\n")
         self.timer = QTimer(interval=1000)
         self.timer.timeout.connect(self.poll)
         self.timer.start()
+
+    @staticmethod
+    def say(step: str):
+        """Linha de andamento para o app (stdout): `YTML-STATUS:<etapa>`."""
+        sys.stdout.write(f"YTML-STATUS:{step}" + chr(10))
+        sys.stdout.flush()
 
     def poll(self):
         if self.done:
@@ -220,6 +227,7 @@ class Login:
             ua = http_json(self.port, "/json/version").get("User-Agent", "")
         except OSError:
             pass
+        self.say("signed")
         payload = {"cookies": cookies, "user_agent": ua}
         sys.stdout.write(LOGIN_PREFIX + json.dumps(payload, separators=(",", ":")) + "\n")
         sys.stdout.flush()

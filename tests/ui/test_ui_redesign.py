@@ -156,9 +156,24 @@ def test_search_top_card_and_no_duplicate_songs(win):
     page = win.page
     assert hasattr(page, "top_card")
     texts = [b.text() for b in page.top_card.findChildren(QPushButton)]
-    assert "Abrir artista" in texts and "Rádio" in texts
+    assert "Rádio" in texts and "Aleatório" in texts
     ids = [t.video_id for tl in lists(page) for t in tl.tracks]
     assert len(ids) == len(set(ids))            # as 4 do lado do destaque não se repetem
+
+
+def test_search_top_card_is_clickable_and_has_menu(win):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    win.navigate("search", "coldplay")
+    card = win.page.top_card
+    opened = []
+    win.open_item = lambda item: opened.append(item)
+    QTest.mouseClick(card, Qt.MouseButton.LeftButton, pos=QPoint(8, 8))
+    assert len(opened) == 1                                   # o cartão inteiro abre o item
+    assert any(b.toolTip() == "Mais opções" for b in card.findChildren(QPushButton))
+    n = len(opened)
+    next(b for b in card.findChildren(QPushButton) if b.text() == "Rádio").click()
+    assert len(opened) == n                                   # o botão não dispara o clique do cartão
 
 
 def test_search_top_card_track(win):
@@ -168,7 +183,7 @@ def test_search_top_card_track(win):
         return [dict(song, category="Top result")] + [r for r in res if r is not song]
     win.api.search = top_track
     win.navigate("search", "x")
-    texts = [b.text() for b in win.page.top_card.findChildren(QPushButton)]
+    texts = [b.text() for b in win.page.top_card.findChildren(QPushButton) if b.text()]
     assert texts == ["Tocar"]
 
 

@@ -1,13 +1,14 @@
 """Páginas da área central. Cada página é criada a cada navegação (o histórico guarda só a rota)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QSize, Qt
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from .. import images
-from ..models import (Track, artists_of, best_thumb, item_kind, kind_label, make_track, parse_duration, release_kind, subtitle_of, tracks_from)
-from .widgets import Card, Carousel, ClickLabel, FilterBar, FlowLayout, TrackList, placeholder
+from ..models import (Track, artists_of, artists_text, best_thumb, item_kind, kind_label, make_track, parse_duration, release_kind, subtitle_of, tracks_from)
+from .widgets import Card, Carousel, ClickLabel, FilterBar, FlowLayout, TrackList, icon, placeholder
 
 SEARCH_FILTERS = [
     (None, "Tudo"), ("songs", "Músicas"), ("videos", "Vídeos"), ("albums", "Álbuns"),
@@ -573,8 +574,15 @@ class BasePage(QScrollArea):
             label, fn = spec
             if label in self.BIG:
                 play = self.BIG[label] == "play"
-                bigs.append(icon_button(label, self.BIG[label], "hdplay" if play else "hdalt", fn,
-                                        "#1A150E" if play else "#F6EFE3"))
+                b = icon_button(label, self.BIG[label], "hdplay" if play else "hdalt", fn,
+                                "#1A150E" if play else "#F6EFE3")
+                if play:
+                    # se esta página é a que está tocando: o botão vira Pausar/Continuar (ver MainWindow._update_now_cards)
+                    b.clicked.disconnect()
+                    b.clicked.connect(lambda _c=False, fn=fn, b=b: self.ctx.ctl.toggle() if b.property("now") in (
+                        "playing", "paused") else (None if b.property("now") == "loading" else fn()))
+                    self.hd_play = b
+                bigs.append(b)
             elif label in self.MINI:
                 minis.append(icon_button(label, self.MINI[label], "hdmini", fn, MUTED))
             else:
@@ -1051,57 +1059,103 @@ class SearchPage(BasePage):
                     self.section(label, car, more=more)
 
 
+    @staticmethod
+    def _top_meta(t, kind) -> list[str]:
+        """Linhas de detalhe do "Melhor resultado" (já sem o tipo, que vai em destaque acima do nome)."""
+        def txt(key):
+            v = t.get(key)
+            return v if isinstance(v, str) and v else None
+        if kind == "artist":
+            return [f"{t['subscribers']} ouvintes mensais"] if t.get("subscribers") else []
+        who = artists_text(t) or txt("author")
+        if kind == "album":
+            extra = [x for x in (who, txt("year")) if x]
+            return [" • ".join(extra)] if extra else []
+        if kind == "playlist":
+            n = txt("itemCount")
+            return [" • ".join(x for x in (who, f"{n} itens" if n else None) if x)] if (who or n) else []
+        if kind == "track":
+            alb = (t.get("album") or {}).get("name") if isinstance(t.get("album"), dict) else None
+            first = " • ".join(x for x in (who, alb) if x)
+            return [x for x in (first, txt("duration")) if x]
+        return [subtitle_of(t)] if subtitle_of(t) else []
+
     def _top_row(self, t, songs):
-        from PySide6.QtWidgets import QFrame
         row = QHBoxLayout()
         row.setSpacing(24)
         left = QVBoxLayout()
         h = QLabel("Melhor resultado")
         h.setObjectName("h2")
         left.addWidget(h)
-        card = QFrame()
-        card.setObjectName("topcard")
-        card.setFixedWidth(300)
-        cv = QVBoxLayout(card)
-        cv.setContentsMargins(20, 20, 20, 20)
-        cv.setSpacing(6)
         kind, _id = item_kind(t)
         is_artist = kind == "artist"
-        img = QLabel()
-        img.setFixedSize(120, 120)
-        img.setPixmap(placeholder(120, is_artist))
-        url = best_thumb(t.get("thumbnails") or [], images.px(120))
-        if url:
-            images.loader().load(url, lambda pm: img.setPixmap(images.fit(pm, 120, 14, is_artist)), owner=img)
-        cv.addWidget(img)
         name = t.get("title") or (artists_of(t)[0]["name"] if artists_of(t) else "")
+        card = TopCard()
+        card.setObjectName("topcard")
+        card.setFixedWidth(430)
+        card.setCursor(Qt.CursorShape.PointingHandCursor)
+        card.setToolTip("Abrir")
+        card.clicked.connect(lambda: self.ctx.open_item(t))
+        if kind in ("artist", "album", "playlist", "podcast") and _id and hasattr(self.ctx, "prefetch_page"):
+            card.dwell.connect(lambda: self.ctx.prefetch_page(kind, _id))
+        cv = QHBoxLayout(card)
+        cv.setContentsMargins(18, 18, 18, 18)
+        cv.setSpacing(18)
+        img = QLabel()
+        img.setFixedSize(132, 132)
+        img.setPixmap(placeholder(132, is_artist))
+        url = best_thumb(t.get("thumbnails") or [], images.px(132))
+        if url:
+            images.loader().load(url, lambda pm: img.setPixmap(images.fit(pm, 132, 14, is_artist)), owner=img)
+        cv.addWidget(img, 0, Qt.AlignmentFlag.AlignTop)
+        col = QVBoxLayout()
+        col.setSpacing(3)
+        tag = QLabel((kind_label(t) or "").upper())
+        tag.setStyleSheet("color:#F0CF9C; font-size:8pt; font-weight:800; letter-spacing:1px; background:transparent;")
+        col.addWidget(tag)
         n = QLabel(name)
-        n.setStyleSheet("font-size:20pt; font-weight:800;")
+        n.setStyleSheet("font-size:17pt; font-weight:800; background:transparent;")
         n.setWordWrap(True)
-        cv.addWidget(n)
-        sub = QLabel(("Artista" + (f" · {t['subscribers']} ouvintes mensais" if t.get("subscribers") else ""))
-                     if is_artist else subtitle_of(t))
-        sub.setObjectName("muted")
-        sub.setWordWrap(True)
-        cv.addWidget(sub)
+        col.addWidget(n)
+        for line in self._top_meta(t, kind):
+            m = QLabel(line)
+            m.setObjectName("muted")
+            m.setWordWrap(True)
+            col.addWidget(m)
+        col.addStretch(1)
         acts = QHBoxLayout()
+        acts.setSpacing(8)
+        ctx = self.ctx
+        title = t.get("title") or name
         if is_artist:
-            b1 = QPushButton("Abrir artista")
-            b1.setObjectName("primary")
-            b1.clicked.connect(lambda: self.ctx.navigate("artist", _id))
-            b2 = QPushButton("Rádio")
-            b2.setObjectName("ghost")
-            b2.clicked.connect(lambda: self.ctx.artist_radio(_id, name))
-            acts.addWidget(b1)
-            acts.addWidget(b2)
+            play = ("Rádio", lambda: ctx.artist_radio(_id, name))
+            shuffle = ("Aleatório", lambda: ctx._with_artist(_id, lambda a: a.get("shuffleId") and ctx.play_watch(
+                a["shuffleId"], origin=f"Aleatório · {name}")))
+        elif kind in ("album", "playlist"):
+            play = ("Tocar", lambda: ctx._with_tracks(kind, _id, lambda tr: ctx.play_list(
+                tr, 0, False, origin=f"{kind_label(t)} · {title}", route=(kind, _id))))
+            shuffle = ("Aleatório", lambda: ctx._with_tracks(kind, _id, lambda tr: ctx.play_list(
+                tr, 0, True, origin=f"{kind_label(t)} · {title}", route=(kind, _id))))
         else:
-            b1 = QPushButton("Tocar")
-            b1.setObjectName("primary")
-            b1.clicked.connect(lambda: self.ctx.open_item(t))
-            acts.addWidget(b1)
+            play = ("Tocar", lambda: ctx.open_item(t))
+            shuffle = None
+        for (label, fn), obj in [(x, o) for x, o in ((play, "primary"), (shuffle, "ghost")) if x]:
+            b = QPushButton(label)
+            b.setObjectName(obj)
+            b.clicked.connect(lambda _=False, fn=fn: fn())
+            acts.addWidget(b)
+        if kind in ("track", "album", "playlist", "artist", "podcast"):
+            more = QPushButton()
+            more.setObjectName("ghost")
+            more.setIcon(icon("more", 18))
+            more.setToolTip("Mais opções")
+            more.setFixedWidth(40)
+            more.clicked.connect(lambda: ctx.item_menu(t, more.mapToGlobal(more.rect().bottomLeft())))
+            acts.addWidget(more)
         acts.addStretch(1)
-        cv.addSpacing(6)
-        cv.addLayout(acts)
+        col.addSpacing(4)
+        col.addLayout(acts)
+        cv.addLayout(col, 1)
         self.top_card = card
         left.addWidget(card)
         left.addStretch(1)
@@ -1116,6 +1170,44 @@ class SearchPage(BasePage):
             row.addLayout(right, 1)
         return row
 
+
+class TopCard(QFrame):
+    """Cartão do "Melhor resultado": clicável como um todo, realça com o mouse e avisa quando o mouse para nele."""
+    clicked = Signal()
+    dwell = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._hover = False
+        self._t = QTimer(self, singleShot=True, interval=300)
+        self._t.timeout.connect(self.dwell)
+
+    def enterEvent(self, e):
+        self._hover = True
+        self._t.start()
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self._t.stop()
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self._hover:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(240, 207, 156, 22))
+            p.drawRoundedRect(self.rect(), 16, 16)
+            p.end()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
 
 
 class ArtistPage(BasePage):
@@ -1236,7 +1328,7 @@ class AlbumPage(BasePage):
         o = self.origin
         bar, tl = self.filtered(tr, numbers=True, thumbs=False) if tr else (None, None)
         vis = (lambda: bar.visible()) if bar else (lambda: tr)
-        buttons = [("Tocar", lambda: self.ctx.play_list(vis(), 0, origin=o)),
+        buttons = [("Tocar", lambda: self.ctx.play_list(vis(), 0, False, origin=o)),
                    ("Aleatório", lambda: self.ctx.play_list(vis(), 0, shuffle=True, origin=o))]
         if pid:
             buttons.append(("Rádio", lambda: self.ctx.play_watch(pid, radio=True, origin=f"Rádio · {al.get('title') or ''}")))
@@ -1284,7 +1376,7 @@ class PlaylistPage(BasePage):
         o = self.origin
         bar, tl = self.filtered(tr) if tr else (None, None)
         vis = (lambda: bar.visible()) if bar else (lambda: tr)
-        buttons = [("Tocar", lambda: self.ctx.play_list(vis(), 0, origin=o)),
+        buttons = [("Tocar", lambda: self.ctx.play_list(vis(), 0, False, origin=o)),
                    ("Aleatório", lambda: self.ctx.play_list(vis(), 0, shuffle=True, origin=o)),
                    ("Rádio", lambda: self.ctx.play_watch(raw_id, radio=True, origin=f"Rádio · {pl.get('title') or ''}")),
                    ("Adicionar à fila", lambda: self.ctx.add_to_queue(vis()))]
@@ -1292,7 +1384,8 @@ class PlaylistPage(BasePage):
         self.owned = bool(pl.get("owned")) and self.ctx.logged_in
         if self.owned:
             buttons.append(("Editar", lambda: self.ctx.edit_playlist_dialog(
-                raw_id, pl.get("title") or "", pl.get("description") or "", pl.get("privacy") or "PRIVATE")))
+                raw_id, pl.get("title") or "", pl.get("description") or "", pl.get("privacy") or "PRIVATE",
+                best_thumb(pl.get("thumbnails") or [], images.px(160)))))
             buttons.append(("Excluir", lambda: self.ctx.delete_playlist(raw_id, pl.get("title") or "")))
         elif self.ctx.logged_in and raw_id not in ("LM", "SE"):
             save = self.ctx.toggle_button(
@@ -1592,7 +1685,7 @@ class LibraryPage(BasePage):
                     t.is_episode = True
             bar, tl = self.filtered(tr)
             buttons = QHBoxLayout()
-            for label, fn in (("Tocar", lambda: self.ctx.play_list(bar.visible(), 0)),
+            for label, fn in (("Tocar", lambda: self.ctx.play_list(bar.visible(), 0, False)),
                               ("Aleatório", lambda: self.ctx.play_list(bar.visible(), 0, shuffle=True))):
                 b = QPushButton(label)
                 b.clicked.connect(lambda _=False, fn=fn: fn())

@@ -37,6 +37,7 @@ QToolButton#rowplay {{ background: rgba(255,255,255,0.14); border: none; border-
 QToolButton#rowplay:hover {{ background: rgba(255,255,255,0.26); }}
 QFrame#librow:hover {{ background: {HOVER}; }}
 QLabel#librowtitle {{ font-weight: 700; }}
+QLabel#librowtitle[now="true"] {{ color: #F0CF9C; }}
 QLabel#libmoreplus {{ font-weight: 800; }}
 QFrame#libmore {{ background: rgba(255,255,255,0.05); border-radius: 10px; margin: 2px 4px 0 4px; }}
 QFrame#libmore:hover {{ background: {HOVER}; }}

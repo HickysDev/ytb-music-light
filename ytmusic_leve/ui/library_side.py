@@ -62,6 +62,21 @@ class _Row(QFrame):
         h.addWidget(self.b_play)
         self.url = url
         self._loaded = False
+        self.key = ""      # id do item (sem "VL"): para marcar a que está tocando
+        self._now = None   # None | "loading" | "playing" | "paused"
+
+    def set_now(self, state):
+        """Playlist/podcast/artista que está tocando: título dourado e botão ⏸/▶ sempre visível."""
+        if state == self._now:
+            return
+        self._now = state
+        from .widgets import icon
+        self.title.setProperty("now", state is not None)
+        self.title.style().unpolish(self.title)
+        self.title.style().polish(self.title)
+        self.b_play.setIcon(icon("pause" if state == "playing" else "play", 16))
+        self.b_play.setToolTip({"playing": "Pausar", "paused": "Continuar", "loading": "Carregando…"}.get(state, "Tocar"))
+        self.b_play.setVisible(state is not None)
 
     def ensure_image(self):
         """A miniatura só é baixada quando a seção está aberta."""
@@ -82,7 +97,7 @@ class _Row(QFrame):
         super().enterEvent(e)
 
     def leaveEvent(self, e):
-        self.b_play.hide()
+        self.b_play.setVisible(self._now is not None)
         super().leaveEvent(e)
 
 
@@ -167,8 +182,14 @@ class _Section(QWidget):
         v.addWidget(self.body)
         self.rows: list[_Row] = []
         self.total = 0
+        self._now = ("", None)   # (chave, estado) do que está tocando
         self._head_text()
         self.hide()
+
+    def set_now(self, key, state):
+        self._now = (key or "", state)
+        for r in self.rows:
+            r.set_now(state if key and r.key == key else None)
 
     def _head_text(self):
         self.head.setText(f"{'▾' if self.expanded else '▸'}  {self._title}   {self.total}")
@@ -185,6 +206,10 @@ class _Section(QWidget):
         self.total = len(entries)
         for title, sub, url, circle, item in entries[:MAX_ITEMS]:
             r = _Row(title, sub, url, circle)
+            ident = str(item.get("playlistId") or item.get("browseId") or "")
+            r.key = ident[2:] if ident.startswith("VL") else ident
+            if self._now[0] and r.key == self._now[0]:
+                r.set_now(self._now[1])
             r.clicked.connect(lambda it=item: self._on_open(it))
             r.play_clicked.connect(lambda it=item: self._ctx_play(it))
             if self._on_menu:
@@ -272,6 +297,11 @@ class LibrarySide(QWidget):
 
     def _key(self, item):
         return self.ctx.recent_key(item.get("playlistId") or item.get("browseId") or "")
+
+    def set_now(self, key, state):
+        """Marca nas seções o item que está tocando (None = nenhum)."""
+        for s in self.sections.values():
+            s.set_now(key, state)
 
     def _by_recent(self, entries):
         """Ouvidos mais recentemente primeiro (registro do app); os nunca tocados mantêm a ordem da biblioteca."""

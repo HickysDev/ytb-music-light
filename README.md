@@ -147,7 +147,7 @@ Janela própria, sem a barra do sistema: contadores de caracteres e privacidade 
 
 ## Conta (login)
 
-1. Botão **Entrar** no canto superior direito → **Entrar com a conta Google (abre seu navegador)**.
+1. Botão **Entrar** no canto superior direito abre a janela de entrada: **Entrar com o Google** (ou **Continuar sem conta**). Durante o login, a janela mostra os passos (abrir o navegador → entrar no Google → concluir), o tempo restante, **Cancelar** e **Tentar de novo**. Com a sessão expirada, ela vira **Continuar como <seu nome>**.
 2. Abre o navegador padrão se for da família Chromium (Brave, Chrome, Edge, Vivaldi, Opera); senão, o Edge.
 3. Usa um **perfil temporário isolado** (você digita o login uma vez). A sessão é lida pelo protocolo DevTools e o perfil é apagado ao terminar; o navegador morre junto se o app fechar.
 4. Só os **cookies do YouTube** são guardados, **cifrados com DPAPI**, em `%APPDATA%\ytmusic-leve\auth.bin`.
@@ -186,6 +186,20 @@ Use `--hidden` para iniciar só na bandeja.
 Gera `dist\YouTube Music Light\YouTube Music Light.exe` (pasta com tudo dentro, ~155 MB) e `dist\YouTube-Music-Light-win64.zip` (~70 MB) com PyInstaller.
 
 ---
+
+## Usar em mais de um computador (trabalho e casa)
+
+O código fica no GitHub; cada computador tem uma cópia. O fluxo é sempre o mesmo:
+
+1. **Antes de sair de um lugar**, salve e envie: `git add -A`, `git commit -m "..."`, `git push`.
+2. **Ao chegar no outro**, puxe as novidades: dê duplo clique em **`Atualizar.bat`**, ou abra **Configurações → Sobre → Atualizações** no app e clique em **Verificar** e depois **Atualizar e reiniciar**.
+
+A atualização nunca perde trabalho:
+- se há alterações locais ainda não salvas no git, ela **para** e lista os arquivos (`Atualizar.bat --guardar` guarda e devolve depois);
+- se os dois computadores mudaram o mesmo trecho de histórico (divergência), ela **para** e explica;
+- se `requirements.txt` mudou, instala as dependências novas sozinha.
+
+Na primeira vez em um computador novo: `git clone https://github.com/HickysDev/ytb-music-light.git`, crie o `.venv` e rode `pip install -r requirements.txt` (a instalação está em **Instalação → Opção 2**). O login é por computador (os cookies ficam em `%APPDATA%`).
 
 ## Atalhos
 

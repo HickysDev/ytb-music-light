@@ -764,8 +764,8 @@ class MainWindow(QMainWindow):
                 self.play_track(t)
         elif kind in ("album", "playlist"):
             label = "Álbum" if kind == "album" else "Playlist"
-            self._with_tracks(kind, _id, lambda tr: self.play_list(tr, 0, origin=f"{label} · {title}", recent=False,
-                                                                     now_key=now))
+            self._with_tracks(kind, _id, lambda tr: self.play_list(tr, 0, False, origin=f"{label} · {title}",
+                                                                     recent=False, now_key=now, route=(kind, _id)))
         elif kind == "artist":
             rid = item.get("shuffleId") or item.get("radioId")
             if rid:
@@ -800,10 +800,18 @@ class MainWindow(QMainWindow):
         self._set_now_key(None)
         self.ctl.play_radio(track)
 
-    def play_list(self, tracks, index, shuffle=None, origin="Fila", recent=None, now_key=None):
+    def _page_route(self):
+        """(tipo, id) da página aberta, se ela for de uma playlist/álbum/podcast/artista (para "voltar" a ela)."""
+        r = getattr(self.page, "route", None)
+        if r and r[0] in ("playlist", "album", "podcast", "artist") and r[1]:
+            return (r[0], r[1][0])
+        return None
+
+    def play_list(self, tracks, index, shuffle=None, origin="Fila", recent=None, now_key=None, route=None):
+        """shuffle=None mantém o modo aleatório como está; False (botão Tocar) toca na ordem da lista."""
         self.mark_recent(self._page_recent_key() if recent is None else recent)
         self._set_now_key(now_key if now_key is not None else self._page_now_key())
-        self.ctl.play_tracks(list(tracks), index, shuffle, origin=origin)
+        self.ctl.play_tracks(list(tracks), index, shuffle, origin=origin, route=route or self._page_route())
 
     def play_watch(self, playlist_id, radio=False, origin="", recent=None, now_key=None):
         self.mark_recent(self._page_recent_key() if recent is None else recent)
@@ -821,10 +829,34 @@ class MainWindow(QMainWindow):
         self._now_key = key or ""
         self._update_now_cards()
 
-    def _update_now_cards(self, *_):
-        from .widgets import Card
+    def restart_app(self):
+        """Fecha o app e abre de novo (depois de atualizar pelo git). Um processo à parte espera este sair, por causa
+        da instância única."""
+        from PySide6.QtCore import QProcess
+        from .. import updater
+        prog, args = updater.restart_command()
+        code = ("import subprocess, time; time.sleep(3); "
+                f"subprocess.Popen([{prog!r}] + {args!r}, cwd={str(updater.ROOT)!r}, creationflags=0x00000008)")
+        QProcess.startDetached(prog, ["-c", code])
+        self.quit_requested.emit()
+
+    def _effective_now_key(self) -> str:
+        """Quem está tocando: o que foi marcado ao tocar ou, numa fila restaurada, a página/playlist de origem."""
         key = getattr(self, "_now_key", "")
+        if key:
+            return key
+        panel = getattr(self, "panel", None)
+        route = panel._origin_route() if panel is not None else None
+        return self.recent_key(route[1]) if route else ""
+
+    def _update_now_cards(self, *_):
+        """O que está tocando (playlist/álbum/podcast/artista) aparece como "tocando" em todo lugar que o mostra:
+        cards da página, botão grande de Tocar do cabeçalho e linhas da barra lateral."""
+        from .widgets import Card, icon
+        key = self._effective_now_key()
         state = self.ctl.state if self.ctl.state in ("loading", "playing", "paused") else None
+        if hasattr(self, "lib_side"):
+            self.lib_side.set_now(key, state)
         page = getattr(self, "page", None)
         if page is None:
             return
@@ -834,6 +866,13 @@ class MainWindow(QMainWindow):
             return
         for c in cards:
             c.set_now(state if key and c.key == key else None)
+        hp = getattr(page, "hd_play", None)
+        if hp is not None:
+            mine = state if key and key == self._page_now_key() else None
+            if hp.property("now") != mine:
+                hp.setProperty("now", mine)
+                hp.setIcon(icon("pause" if mine == "playing" else "play", 24, "#1A150E"))
+                hp.setToolTip({"playing": "Pausar", "paused": "Continuar", "loading": "Carregando…"}.get(mine, "Tocar"))
 
     # ---- "ouvidos recentemente" (playlists, podcasts e artistas) para a barra lateral
     @staticmethod
@@ -961,8 +1000,10 @@ class MainWindow(QMainWindow):
         pid = (item.get("playlistId") or item.get("audioPlaylistId")
                or (_id[2:] if kind == "playlist" and _id.startswith("VL") else _id))
         if kind in ("album", "playlist"):
-            m.act("play", "Tocar", lambda: self._with_tracks(kind, _id, lambda tr: self.play_list(tr, 0)))
-            m.act("shuffle", "Aleatório", lambda: self._with_tracks(kind, _id, lambda tr: self.play_list(tr, 0, True)))
+            m.act("play", "Tocar", lambda: self._with_tracks(kind, _id, lambda tr: self.play_list(
+                tr, 0, False, route=(kind, _id))))
+            m.act("shuffle", "Aleatório", lambda: self._with_tracks(kind, _id, lambda tr: self.play_list(
+                tr, 0, True, route=(kind, _id))))
             m.act("radio", "Iniciar rádio", lambda: self._start_radio(kind, _id, pid, title))
             m.act("next", "Tocar em seguida", lambda: self._with_tracks(kind, _id, self.play_next))
             m.act("queueadd", "Adicionar à fila", lambda: self._with_tracks(kind, _id, self.add_to_queue))
@@ -1208,6 +1249,10 @@ class MainWindow(QMainWindow):
                                                        self._count_text(p)) for p in items or []
                                      if p.get("playlistId")}
             self.lib_side.set_playlists(items)
+            panel = getattr(self, "panel", None)
+            if panel is not None:
+                panel.on_queue()  # o "Tocando de <playlist>" de uma fila antiga vira link agora que as playlists chegaram
+            self._update_now_cards()
             if then:
                 then()
         dispatcher.run_async(self.api.library_playlists, on_ok=ok, on_err=lambda e: self.handle_error(e, True),
@@ -1297,15 +1342,26 @@ class MainWindow(QMainWindow):
         self.act(self.api.create_playlist, title, desc, privacy, video_ids or None,
                  ok_msg=f"Playlist “{title}” criada", on_done=done)
 
-    def edit_playlist_dialog(self, pid, title, desc, privacy):
+    def edit_playlist_dialog(self, pid, title, desc, privacy, cover_url=None):
         from .dialogs import PlaylistDialog
-        dlg = PlaylistDialog(self, "Editar playlist", title, desc, privacy)
+        dlg = PlaylistDialog(self, "Editar playlist", title, desc, privacy, cover=True, cover_url=cover_url)
         if dlg.exec() != dlg.DialogCode.Accepted:
             return
         t, d, p = dlg.values()
-        self.act(self.api.edit_playlist, pid, t, d, p, ok_msg="Playlist atualizada",
-                 on_done=lambda _: (self.refresh_my_playlists(),
-                                    QTimer.singleShot(1500, self.reload)))  # o YouTube demora a refletir
+
+        def refresh(_=None):
+            self.refresh_my_playlists()
+            QTimer.singleShot(1500, self.reload)  # o YouTube demora a refletir
+
+        def cover(_=None):
+            if dlg.cover_bytes:
+                self.act(self.api.set_playlist_cover, pid, dlg.cover_bytes, ok_msg="Foto da playlist atualizada",
+                         on_done=refresh)
+            elif dlg.cover_reset:
+                self.act(self.api.remove_playlist_cover, pid, ok_msg="Capa automática restaurada", on_done=refresh)
+            else:
+                refresh()
+        self.act(self.api.edit_playlist, pid, t, d, p, ok_msg="Playlist atualizada", on_done=cover)
 
     def delete_playlist(self, pid, title):
         from .dialogs import confirm

@@ -157,7 +157,7 @@ class SettingsPage(BasePage):
         logged = bool(getattr(self.ctx, "logged_in", False))
         b = QPushButton("Sair da conta" if logged else "Entrar")
         b.setObjectName("ghost" if logged else "primary")
-        b.clicked.connect(lambda: self.ctx.account.logout() if logged else self.ctx.account.login_window())
+        b.clicked.connect(lambda: self.ctx.account.logout() if logged else self.ctx.account.show_login())
         ah.addWidget(b)
         self._section("Conta", box(acc))
 
@@ -165,8 +165,86 @@ class SettingsPage(BasePage):
         about.setObjectName("muted")
         about.setWordWrap(True)
         about.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self._section("Sobre", box(about))
+        from .. import updater
+        if updater.available():  # cópia do código com git (não no .exe): atualizar pelo git, em qualquer computador
+            self._section("Sobre", box(self._updates_row(), about))
+        else:
+            self._section("Sobre", box(about))
         self._last = dict(st)
+
+    def _updates_row(self) -> QWidget:
+        """Atualizar pelo git: Verificar → (se há novidades e nada a perder) Atualizar e reiniciar."""
+        from .. import dispatcher, updater
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(4, 12, 4, 12)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        t = QLabel("Atualizações")
+        t.setStyleSheet("font-weight:700")
+        info = QLabel("Usa o app em mais de um computador? Puxe aqui o que foi enviado ao git pelo outro.")
+        info.setObjectName("muted")
+        info.setWordWrap(True)
+        col.addWidget(t)
+        col.addWidget(info)
+        h.addLayout(col, 1)
+        btn = QPushButton("Verificar")
+        btn.setObjectName("ghost")
+        h.addWidget(btn)
+        self.upd_info, self.upd_btn = info, btn
+        mode = {"v": "check"}
+
+        def alive():
+            from shiboken6 import isValid
+            return isValid(w)  # a página pode ter sido fechada enquanto o git respondia
+
+        def busy(text):
+            info.setText(text)
+            btn.setEnabled(False)
+
+        def show_status(st):
+            btn.setEnabled(True)
+            mode["v"] = "check"
+            btn.setText("Verificar de novo")
+            if not st.ok:
+                info.setText(st.error)
+            elif st.ahead and st.behind:
+                info.setText(f"Os dois lados mudaram ({st.ahead} aqui, {st.behind} no git). Resolva pelo terminal: "
+                             "git pull --rebase.")
+            elif st.behind and st.dirty:
+                info.setText(f"Há {st.behind} novidade(s), mas existem alterações aqui ainda não salvas no git "
+                             f"({', '.join(st.dirty[:3])}{'…' if len(st.dirty) > 3 else ''}). Salve (commit) antes de atualizar.")
+            elif st.behind:
+                info.setText(f"Há {st.behind} novidade(s) no git.")
+                mode["v"] = "update"
+                btn.setText("Atualizar e reiniciar")
+            else:
+                info.setText("Você está na versão mais recente." + (
+                    f" Há {st.ahead} alteração(ões) aqui ainda não enviada(s) (git push)." if st.ahead else ""))
+
+        def show_result(res):
+            if res.ok and res.updated:
+                info.setText("Atualizado! Reiniciando o app…")
+                QTimer.singleShot(1200, self.ctx.restart_app)
+                return
+            btn.setEnabled(True)
+            btn.setText("Verificar de novo")
+            mode["v"] = "check"
+            info.setText(res.message)
+
+        def failed(e):
+            btn.setEnabled(True)
+            info.setText("Não foi possível consultar o git.")
+
+        def click():
+            if mode["v"] == "update":
+                busy("Atualizando…")
+                dispatcher.run_async(updater.update, on_ok=show_result, on_err=failed, guard=alive)
+            else:
+                busy("Consultando o git…")
+                dispatcher.run_async(updater.status, on_ok=show_status, on_err=failed, guard=alive)
+        btn.clicked.connect(click)
+        return w
 
     @staticmethod
     def _about_text():

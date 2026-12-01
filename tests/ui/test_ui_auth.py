@@ -62,6 +62,8 @@ class AuthApi(FixtureApi):
     def remove_history(self, toks): return self._act("remove_history", toks)
     def create_playlist(self, t, d="", p="PRIVATE", ids=None): self._act("create_playlist", t, d, p, ids); return "PLnew"
     def edit_playlist(self, pid, t=None, d=None, p=None): return self._act("edit_playlist", pid, t, d, p)
+    def set_playlist_cover(self, pid, jpeg): return self._act("set_playlist_cover", pid, len(jpeg))
+    def remove_playlist_cover(self, pid): return self._act("remove_playlist_cover", pid)
     def delete_playlist(self, pid): return self._act("delete_playlist", pid)
 
     def playlist(self, pid, limit=200):
@@ -188,6 +190,28 @@ def test_own_playlist_edit_delete_remove(awin, monkeypatch):
     awin._chosen["pick"] = "Excluir"
     btn(awin.page, "Mais opções").click()
     assert ("delete_playlist", ("PLmine",)) in awin.api.calls and awin.page.route[0] == "library"
+
+
+def test_edit_playlist_cover_upload_and_reset(awin, monkeypatch, tmp_path):
+    from PySide6.QtGui import QColor, QImage
+    from ytmusic_leve.ui import dialogs
+    src = tmp_path / "foto.png"
+    img = QImage(800, 500, QImage.Format.Format_RGB32)
+    img.fill(QColor("#336699"))
+    img.save(str(src))
+    monkeypatch.setattr(dialogs.PlaylistDialog, "exec", lambda self: (self.set_cover(dialogs.prepare_cover(str(src))),
+                                                                       dialogs.QDialog.DialogCode.Accepted)[1])
+    awin.edit_playlist_dialog("PLmine", "Minha lista", "", "PRIVATE")
+    call = next(c for c in awin.api.calls if c[0] == "set_playlist_cover")
+    assert call[1][0] == "PLmine" and call[1][1] > 1000
+    monkeypatch.setattr(dialogs.PlaylistDialog, "exec", lambda self: (self.reset_cover(),
+                                                                       dialogs.QDialog.DialogCode.Accepted)[1])
+    awin.edit_playlist_dialog("PLmine", "Minha lista", "", "PRIVATE")
+    assert ("remove_playlist_cover", ("PLmine",)) in awin.api.calls
+    n = len(awin.api.calls)
+    monkeypatch.setattr(dialogs.PlaylistDialog, "exec", lambda self: dialogs.QDialog.DialogCode.Accepted)
+    awin.edit_playlist_dialog("PLmine", "Minha lista", "", "PRIVATE")  # sem mexer na foto: nenhuma chamada de capa
+    assert not [c for c in awin.api.calls[n:] if "cover" in c[0]]
 
 
 def test_foreign_playlist_save_and_album_save(awin):

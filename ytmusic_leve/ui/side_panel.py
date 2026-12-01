@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTabWidget, QVBoxLayout, QWidget
 
 from .. import dispatcher
@@ -106,6 +107,11 @@ class SidePanel(QWidget):
         self.origin_lbl = QLabel("")
         self.origin_lbl.setObjectName("muted")
         self.origin_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.origin_lbl.setOpenExternalLinks(False)
+        pal = self.origin_lbl.palette()
+        pal.setColor(QPalette.ColorRole.Link, QColor("#F0CF9C"))
+        self.origin_lbl.setPalette(pal)
+        self.origin_lbl.linkActivated.connect(self._go_origin)
         ql.addWidget(self.origin_lbl)
         auto = QHBoxLayout()
         auto.setContentsMargins(0, 2, 0, 2)
@@ -181,6 +187,25 @@ class SidePanel(QWidget):
             self.autoplay_sw.setChecked(not on)  # falhou: volta (setChecked não reemite toggled)
 
     # ---------------------------------------------------------------- fila
+    def _origin_route(self):
+        """Página de onde a fila veio. Filas antigas (restauradas sem a origem guardada) tentam achar a playlist
+        pelo nome entre as playlists da conta."""
+        route = getattr(self.ctl, "origin_route", None)
+        if route:
+            return route
+        origin = getattr(self.ctl, "origin", "") or ""
+        if origin.startswith("Playlist · "):
+            title = origin[len("Playlist · "):].strip()
+            for t, pid in getattr(self.ctx, "my_playlists", None) or []:
+                if t.strip() == title and pid:
+                    return ("playlist", pid)
+        return None
+
+    def _go_origin(self, _link=""):
+        route = self._origin_route()
+        if route:
+            self.ctx.navigate(*route)
+
     def on_queue(self):
         q = self.ctl.queue
         self.queue_view.set_tracks([e.track for e in q.entries])
@@ -189,7 +214,12 @@ class SidePanel(QWidget):
         mins = sum((e.track.duration or 0) for e in q.entries) // 60
         self.q_info.setText((f"{n} faixa{'s' if n != 1 else ''} · {mins} min") if n else "Fila vazia")
         origin = getattr(self.ctl, "origin", "")
-        self.origin_lbl.setText(f"Tocando de <b>{html.escape(origin)}</b>" if origin and n else "")
+        route = self._origin_route()
+        name = f"<b>{html.escape(origin)}</b>"
+        if route:  # dá para voltar à página de onde a fila veio
+            name = f'<a href="origin" style="text-decoration:none">{name}</a>'
+        self.origin_lbl.setText(f"Tocando de {name}" if origin and n else "")
+        self.origin_lbl.setToolTip("Ir para a página" if route and origin and n else "")
         self.origin_lbl.setVisible(bool(origin and n))
         if q.index >= 0:
             self.queue_view.scrollTo(self.queue_view.model_.index(q.index),

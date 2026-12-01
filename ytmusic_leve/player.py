@@ -308,6 +308,7 @@ class PlayerController(QObject):
         self.ep_meta: dict[str, dict] = {}     # videoId -> Track.to_dict() (para listar os episódios começados)
         self.ep_done: dict[str, int] = {}      # episódios ouvidos até o fim (ordem de inserção, limite 1000)
         self.origin = ""                       # "Tocando de …" no painel da fila
+        self.origin_route: tuple[str, str] | None = None  # (tipo, id) da página de origem: o "Tocando de" vira link
         self._seek_target: tuple[int, float] | None = None  # (ms, monotonic) do seek de retomada
         # ---- timer de desligamento
         self.clock = time.monotonic       # injetável nos testes
@@ -985,11 +986,13 @@ class PlayerController(QObject):
                              on_ok=ok, on_err=err, guard=guard)
 
     # ------------------------------------------------------------------ comandos
-    def play_tracks(self, tracks: list[Track], start: int = 0, shuffle: bool | None = None, origin: str = "Fila"):
+    def play_tracks(self, tracks: list[Track], start: int = 0, shuffle: bool | None = None, origin: str = "Fila",
+                    route: tuple[str, str] | None = None):
         if not tracks:
             return
         self._user_action()
         self.origin = origin
+        self.origin_route = route
         if shuffle is not None and shuffle != self.queue.shuffle:
             self.queue.set_shuffle(shuffle)
             self.modes_changed.emit()
@@ -1005,6 +1008,7 @@ class PlayerController(QObject):
         self._qgen += 1
         g = self._qgen
         self.origin = f"Rádio · {track.title}"
+        self.origin_route = None
         self.queue.set_tracks([track], 0)
         self.queue_changed.emit()
         self._start()
@@ -1400,6 +1404,7 @@ class PlayerController(QObject):
             "ep_done": list(self.ep_done)[-1000:],
             "user": [e.user for e in self.queue.entries[:500]],
             "origin": self.origin,
+            "origin_route": list(self.origin_route) if self.origin_route else None,
         }
 
     def restore(self, snap: dict):
@@ -1419,6 +1424,8 @@ class PlayerController(QObject):
             done = snap.get("ep_done") or []
             self.ep_done = {str(v): 1 for v in done} if isinstance(done, list) else {}
             self.origin = str(snap.get("origin") or "")
+            r = snap.get("origin_route")
+            self.origin_route = (str(r[0]), str(r[1])) if isinstance(r, (list, tuple)) and len(r) == 2 else None
             self._qgen += 1
             tracks = [t for t in (Track.from_dict(d) for d in snap.get("queue") or []) if t]
             idx = int(snap.get("index", 0))

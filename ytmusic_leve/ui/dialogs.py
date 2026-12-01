@@ -2,17 +2,40 @@
 PlaylistDialog (nova/editar playlist) e confirm() (confirmação, com botão de alerta para excluir)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QSize, Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit,
-                               QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QBuffer, QIODevice, QPoint, QSize, Qt
+from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
+                               QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
-from .widgets import icon
+from .widgets import ImageView, icon
 
 PRIVACY = [("PRIVATE", "Particular", "Só você vê", "lock"), ("UNLISTED", "Não listada", "Quem tiver o link", "link"),
            ("PUBLIC", "Pública", "Qualquer pessoa", "globe")]
 NAME_MAX = 150
 DESC_MAX = 5000
+COVER_MIN = 360    # limite do YouTube: imagem quadrada com pelo menos 360 x 360 px
+COVER_MAX = 1080   # reduz imagens grandes (o arquivo enviado fica leve)
+
+
+def prepare_cover(path: str) -> bytes:
+    """Lê a imagem escolhida, recorta o quadrado central e devolve um JPEG pronto para enviar ao YouTube.
+    ValueError (com texto para o usuário) se não abrir ou for pequena demais."""
+    img = QImage(path)
+    if img.isNull():
+        raise ValueError("Não foi possível abrir essa imagem.")
+    side = min(img.width(), img.height())
+    if side < COVER_MIN:
+        raise ValueError(f"A imagem precisa ter pelo menos {COVER_MIN} × {COVER_MIN} pixels.")
+    img = img.copy((img.width() - side) // 2, (img.height() - side) // 2, side, side)
+    if side > COVER_MAX:
+        img = img.scaled(COVER_MAX, COVER_MAX, Qt.AspectRatioMode.IgnoreAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    img = img.convertToFormat(QImage.Format.Format_RGB32)  # JPEG não tem transparência
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "JPG", 92)
+    return bytes(buf.data())
+
 
 QSS = """
 QFrame#dlgcard { background: #2C2315; border: 1px solid rgba(240,207,156,0.22); border-radius: 18px; }
@@ -30,6 +53,13 @@ QPushButton#dlgopt { background: rgba(255,255,255,0.06); border: 1px solid trans
     padding: 8px 10px; text-align: left; font-weight: 700; }
 QPushButton#dlgopt:hover { background: rgba(255,255,255,0.11); }
 QPushButton#dlgopt:checked { background: rgba(240,207,156,0.16); border: 1px solid rgba(240,207,156,0.7); }
+QPushButton#dlgsmall { background: rgba(255,255,255,0.09); border: none; border-radius: 15px; padding: 0 16px;
+    font-weight: 700; }
+QPushButton#dlgsmall:hover { background: rgba(255,255,255,0.16); }
+QPushButton#dlglink { background: transparent; border: none; color: rgba(246,239,227,0.6); text-align: left;
+    padding: 0 4px; }
+QPushButton#dlglink:hover { color: #F0CF9C; }
+QLabel#dlgerror { color: #FF8F98; background: transparent; font-size: 9pt; }
 QPushButton#dlgghost { background: transparent; border: none; border-radius: 19px; padding: 0 18px; font-weight: 700;
     color: rgba(246,239,227,0.85); }
 QPushButton#dlgghost:hover { background: rgba(255,255,255,0.1); }
@@ -145,9 +175,14 @@ def _labeled(layout: QVBoxLayout, text: str, widget: QWidget, counter: QLabel | 
 class PlaylistDialog(_Card):
     """Nova playlist / Editar playlist. values() -> (título, descrição, privacidade)."""
 
-    def __init__(self, parent, title, name="", desc="", privacy="PRIVATE"):
+    def __init__(self, parent, title, name="", desc="", privacy="PRIVATE", cover=False, cover_url=None):
+        """cover=True (só ao editar): mostra a seção "Foto"; cover_url é a capa atual."""
         super().__init__(parent, title)
         creating = title.lower().startswith("nova")
+        self.cover_bytes: bytes | None = None  # nova foto escolhida (JPEG), ainda não enviada
+        self.cover_reset = False               # voltar à capa automática
+        if cover:
+            self._cover_section(cover_url)
         self.name = QLineEdit(name)
         self.name.setObjectName("dlgfield")
         self.name.setMaxLength(NAME_MAX)
@@ -192,6 +227,70 @@ class PlaylistDialog(_Card):
         self._refresh()
         self.name.setFocus()
         self.name.selectAll()
+
+    def _cover_section(self, url):
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        self.cover_view = ImageView(76, radius=12)
+        if url:
+            self.cover_view.load(url)
+        row.addWidget(self.cover_view)
+        col = QVBoxLayout()
+        col.setSpacing(4)
+        col.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        self.b_cover = QPushButton("Trocar foto…")
+        self.b_cover.setObjectName("dlgsmall")
+        self.b_cover.setFixedHeight(30)
+        self.b_cover.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_cover.clicked.connect(self.choose_cover)
+        self.b_reset = QPushButton("Voltar à capa automática")
+        self.b_reset.setObjectName("dlglink")
+        self.b_reset.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_reset.clicked.connect(self.reset_cover)
+        hint = QLabel(f"Quadrada, mínimo {COVER_MIN} × {COVER_MIN} px. Vale também no YouTube Music.")
+        hint.setObjectName("dlgcount")
+        self.cover_err = QLabel()
+        self.cover_err.setObjectName("dlgerror")
+        self.cover_err.setWordWrap(True)
+        self.cover_err.hide()
+        top = QHBoxLayout()
+        top.addWidget(self.b_cover)
+        top.addWidget(self.b_reset)
+        top.addStretch(1)
+        col.addLayout(top)
+        col.addWidget(hint)
+        col.addWidget(self.cover_err)
+        row.addLayout(col, 1)
+        holder = QWidget()
+        holder.setLayout(row)
+        _labeled(self.body, "Foto", holder)
+
+    def _show_cover_error(self, msg: str):
+        self.cover_err.setText(msg)
+        self.cover_err.setVisible(bool(msg))
+
+    def set_cover(self, jpeg: bytes):
+        """Usa `jpeg` como a nova foto (mostra a prévia; o envio é feito por quem abriu o diálogo)."""
+        pm = QPixmap()
+        pm.loadFromData(jpeg)
+        self.cover_bytes, self.cover_reset = jpeg, False
+        self.cover_view.set_pixmap(pm, animate=False)
+        self._show_cover_error("")
+
+    def choose_cover(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Escolher foto da playlist", "",
+                                              "Imagens (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if not path:
+            return
+        try:
+            self.set_cover(prepare_cover(path))
+        except ValueError as e:
+            self._show_cover_error(str(e))
+
+    def reset_cover(self):
+        self.cover_bytes, self.cover_reset = None, True
+        self.cover_view.clear()
+        self._show_cover_error("A capa volta a ser a da primeira faixa ao salvar.")
 
     def _refresh(self):
         text = self.desc.toPlainText()
