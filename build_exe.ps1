@@ -5,7 +5,7 @@ $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install pyinstaller | Out-Null
 & $py -m PyInstaller --noconfirm --clean --windowed --name "YouTube Music Light" `
     --icon assets\app.ico --add-data "assets;assets" `
-    --collect-all yt_dlp_ejs --collect-submodules winrt --collect-submodules yt_dlp `
+    --collect-all yt_dlp_ejs --collect-data ytmusicapi --collect-submodules winrt --collect-submodules yt_dlp `
     --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets `
     --exclude-module PySide6.QtWebEngineQuick --exclude-module tkinter `
     ytmusic_leve_exe.py

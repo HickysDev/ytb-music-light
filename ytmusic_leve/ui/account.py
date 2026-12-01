@@ -203,7 +203,8 @@ class AccountBox(QWidget):
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(self._finished)
         self.proc.errorOccurred.connect(self._proc_error)
-        self.proc.start(sys.executable, ["-m", "ytmusic_leve.login"])
+        self.proc.start(sys.executable, ["--login"] if getattr(sys, "frozen", False)
+                        else ["-m", "ytmusic_leve.login"])
         from .main_window import busy
         busy(self.btn, True)
         self.name.setText("Faça login no navegador que abriu…")
