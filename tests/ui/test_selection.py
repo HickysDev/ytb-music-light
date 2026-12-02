@@ -149,3 +149,81 @@ def test_hovering_current_thumbnail_marks_it_hot(awin):
     assert tl._hot == (1, "toggle")
     tl._track_mouse(None)
     assert tl._hot is None
+
+
+# ---------------------------------------------------------------- selecionar tudo
+def test_select_all_toggle_and_bar_label(awin):
+    tl = open_songs(awin)
+    n = len(tl.tracks)
+    tl.toggle_select(0)
+    assert awin.sel_bar.b_all.text() == "Selecionar tudo" and not tl.all_selected()
+    awin.sel_bar.b_all.click()
+    assert tl.all_selected() and len(tl.model_.selected) == n
+    assert awin.sel_bar.b_all.text() == "Desmarcar tudo" and awin.sel_bar.count.text() == f"{n} selecionadas"
+    awin.sel_bar.b_all.click()                       # de novo: desmarca tudo
+    assert not tl.model_.selected and not awin.sel_bar.isVisible()
+
+
+def test_ctrl_a_selects_the_page_list_but_not_inside_text_fields(awin, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    tl = open_songs(awin)
+    monkeypatch.setattr(QApplication, "focusWidget", staticmethod(lambda: tl))      # foco na lista
+    awin._select_all_shortcut()
+    assert tl.all_selected() and awin.sel_bar.isVisible()
+    tl.clear_selection()
+    awin.search.setText("abc")
+    monkeypatch.setattr(QApplication, "focusWidget", staticmethod(lambda: awin.search))   # foco no campo de busca
+    awin._select_all_shortcut()                      # aí seleciona o texto, não as faixas
+    assert not tl.model_.selected and awin.search.selectedText() == "abc"
+
+
+def test_filter_bar_has_select_all_button(awin):
+    tl = open_songs(awin)
+    b = tl.filter_bar.b_all
+    assert b.text() == "Selecionar tudo"
+    b.click()
+    assert tl.all_selected() and b.text() == "Desmarcar tudo"
+    b.click()
+    assert not tl.model_.selected and b.text() == "Selecionar tudo"
+
+
+# ---------------------------------------------------------------- remover da playlist (própria)
+def test_remove_selected_from_own_playlist(awin, monkeypatch):
+    from ytmusic_leve.ui import dialogs
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    awin.navigate("playlist", "PLmine")
+    tl = lists(awin.page)[0]
+    before = [t.video_id for t in tl.tracks]
+    for r in (0, 2):
+        tl.toggle_select(r)
+    assert awin.sel_bar.b_remove.isVisibleTo(awin.sel_bar)
+    awin.sel_bar.b_remove.click()
+    call = next(c for c in awin.api.calls if c[0] == "remove_from_playlist")
+    assert call[1][0] == "PLmine" and [i["videoId"] for i in call[1][1]] == [before[0], before[2]]
+    assert all(i["setVideoId"] for i in call[1][1])
+    assert [t.video_id for t in tl.tracks] == [before[1]] + before[3:]
+    assert not tl.model_.selected and not awin.sel_bar.isVisible()
+
+
+def test_remove_asks_confirmation_and_can_be_declined(awin, monkeypatch):
+    from ytmusic_leve.ui import dialogs
+    asked = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: asked.append(a) or False)
+    awin.navigate("playlist", "PLmine")
+    tl = lists(awin.page)[0]
+    n = len(tl.tracks)
+    tl.toggle_select(1)
+    awin.sel_bar.b_remove.click()
+    assert asked and "1 faixa" in asked[0][2]
+    assert not any(c[0] == "remove_from_playlist" for c in awin.api.calls)
+    assert len(tl.tracks) == n and tl.model_.selected == {1}      # recusou: nada mudou
+
+
+def test_remove_button_only_on_own_playlists(awin):
+    awin.navigate("playlist", "VLPLabc")                  # playlist de outra pessoa
+    tl = lists(awin.page)[0]
+    tl.toggle_select(0)
+    assert awin.sel_bar.isVisible() and not awin.sel_bar.b_remove.isVisibleTo(awin.sel_bar)
+    awin.navigate("library", tab="songs")                 # biblioteca: também não
+    lists(awin.page)[0].toggle_select(0)
+    assert not awin.sel_bar.b_remove.isVisibleTo(awin.sel_bar)

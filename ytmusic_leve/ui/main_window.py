@@ -6,7 +6,7 @@ from collections import OrderedDict
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QPlainTextEdit,
                                QPushButton, QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from .. import dispatcher, images
@@ -266,6 +266,8 @@ class MainWindow(QMainWindow):
         self.sel_bar.queue.connect(lambda: self._sel_apply(self.add_to_queue))
         self.sel_bar.next_.connect(lambda: self._sel_apply(self.play_next))
         self.sel_bar.clear.connect(self._drop_selection)
+        self.sel_bar.all_.connect(self._sel_toggle_all)
+        self.sel_bar.remove.connect(self._sel_remove)
         self.sel_bar.save.connect(self._sel_save_menu)
 
         # ---- aviso flutuante
@@ -1312,7 +1314,7 @@ class MainWindow(QMainWindow):
                 except RuntimeError:
                     pass
             self._sel_list = tl
-            self.sel_bar.set_count(n, self.logged_in)
+            self.sel_bar.set_count(n, self.logged_in, tl.all_selected(), self._sel_can_remove(tl))
             self._place_sel_bar()
             self.sel_bar.show()
             self.sel_bar.raise_()
@@ -1338,6 +1340,45 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if self.sel_bar.isVisible():
             self._place_sel_bar()
+
+    def _sel_can_remove(self, tl) -> bool:
+        """Remover da playlist: só na página de uma playlist sua (ou "Episódios para mais tarde") e se todas as
+        faixas marcadas têm o id da posição na playlist (setVideoId)."""
+        page = self.page
+        if not self.logged_in or page is None or tl not in getattr(page, "track_lists", []):
+            return False
+        if not (getattr(page, "owned", False) or getattr(page, "raw_id", "") == "SE") or not getattr(page, "raw_id", ""):
+            return False
+        picked = tl.selected_tracks()
+        return bool(picked) and all(t.set_video_id for t in picked)
+
+    def _sel_toggle_all(self):
+        if self._sel_list is not None:
+            self._sel_list.toggle_all()
+
+    def _select_all_shortcut(self):
+        """Ctrl+A: marca todas as faixas da lista principal da página (nos campos de texto, seleciona o texto)."""
+        w = QApplication.focusWidget()
+        if isinstance(w, (QLineEdit, QPlainTextEdit)):
+            w.selectAll()
+            return
+        lists = [tl for tl in getattr(self.page, "track_lists", []) if getattr(tl, "selectable", False)
+                 and tl.model_.rowCount()]
+        pick = next((tl for tl in lists if tl.isVisible()), lists[0] if lists else None)  # a que está na tela
+        if pick is not None:
+            pick.select_all()
+
+    def _sel_remove(self):
+        tl = self._sel_list
+        tracks = self._sel_tracks()
+        if tl is None or not tracks or not self._sel_can_remove(tl):
+            return
+        from .dialogs import confirm
+        n = len(tracks)
+        if not confirm(self, "Remover da playlist", f"Remover {n} faixa{'s' if n != 1 else ''} desta playlist?",
+                       "Remover", danger=True):
+            return
+        self.remove_tracks_from_playlist(self.page.raw_id, tl, tracks)
 
     def _sel_tracks(self):
         tl = self._sel_list
@@ -1452,18 +1493,26 @@ class MainWindow(QMainWindow):
                                                                               replace=True)))
 
     def remove_from_playlist(self, pid, tl, row):
-        t = tl.tracks[row]
-        item = {"videoId": t.video_id, "setVideoId": t.set_video_id}
+        self.remove_tracks_from_playlist(pid, tl, [tl.tracks[row]])
+
+    def remove_tracks_from_playlist(self, pid, tl, tracks):
+        """Tira da playlist uma ou várias faixas (uma só chamada ao YouTube) e atualiza a lista na tela."""
+        items = [{"videoId": t.video_id, "setVideoId": t.set_video_id} for t in tracks]
+        gone = {id(t) for t in tracks}
 
         def done(_):
+            self._drop_selection()
             if not _alive(tl):
                 return
             bar = getattr(tl, "filter_bar", None)
             if bar is not None:
-                bar.remove(t)  # tira da lista-mestre (não volta ao limpar o filtro)
-            elif t in tl.tracks:
-                tl.set_tracks([x for x in tl.tracks if x is not t])
-        self.act(self.api.remove_from_playlist, pid, [item], ok_msg="Removida da playlist", on_done=done)
+                for t in tracks:
+                    bar.remove(t)  # tira da lista-mestre (não volta ao limpar o filtro)
+            else:
+                tl.set_tracks([x for x in tl.tracks if id(x) not in gone])
+        n = len(items)
+        self.act(self.api.remove_from_playlist, pid, items,
+                 ok_msg="Removida da playlist" if n == 1 else f"{n} faixas removidas da playlist", on_done=done)
 
     def remove_history(self, tl, row):
         t = tl.tracks[row]
@@ -1569,6 +1618,7 @@ class MainWindow(QMainWindow):
             return s
 
         self._space = sc("Space", self._space_toggle)
+        sc("Ctrl+A", self._select_all_shortcut)
         sc("Ctrl+Right", self.ctl.next)
         sc("Ctrl+Left", self.ctl.prev)
         sc("Ctrl+Up", lambda: self.ctl.set_volume(self.ctl.volume + 5))

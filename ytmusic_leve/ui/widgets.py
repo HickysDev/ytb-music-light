@@ -696,6 +696,25 @@ class TrackList(QListView):
         self.viewport().update()   # com seleção ativa todas as linhas mudam de layout (caixinha)
         self.selection_changed.emit(len(sel))
 
+    def all_selected(self) -> bool:
+        n = self.model_.rowCount()
+        return n > 0 and len(self.model_.selected) == n
+
+    def select_all(self):
+        """Marca todas as linhas da lista (a visão atual, se houver filtro)."""
+        if not self.selectable or not self.model_.rowCount():
+            return
+        self.model_.selected = set(range(self.model_.rowCount()))
+        self.viewport().update()
+        self.selection_changed.emit(len(self.model_.selected))
+
+    def toggle_all(self):
+        """Tudo marcado -> desmarca tudo; senão marca tudo."""
+        if self.all_selected():
+            self.clear_selection()
+        else:
+            self.select_all()
+
     def selected_tracks(self) -> list[Track]:
         return [self.tracks[i] for i in sorted(self.model_.selected) if i < len(self.tracks)]
 
@@ -1951,6 +1970,15 @@ class FilterBar(QWidget):
         self.sort.currentIndexChanged.connect(lambda _: self.apply())
         h.addWidget(self.edit)
         h.addWidget(self.sort)
+        self.b_all = None
+        if getattr(tracklist, "selectable", False):
+            self.b_all = QPushButton("Selecionar tudo")
+            self.b_all.setObjectName("ghost")
+            self.b_all.setToolTip("Marcar todas as faixas desta lista (Ctrl+A)")
+            self.b_all.clicked.connect(tracklist.toggle_all)
+            tracklist.selection_changed.connect(lambda _n: self.b_all.setText(
+                "Desmarcar tudo" if tracklist.all_selected() else "Selecionar tudo"))
+            h.addWidget(self.b_all)
         h.addStretch(1)
         self.apply()
 
