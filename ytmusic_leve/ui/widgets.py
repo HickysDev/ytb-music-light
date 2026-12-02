@@ -4,7 +4,7 @@ from __future__ import annotations
 import functools
 
 from PySide6.QtCore import (QAbstractListModel, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal)
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLayout, QListView, QPushButton, QScrollArea, QSlider,
                                QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
@@ -216,6 +216,7 @@ class TrackModel(QAbstractListModel):
         self.highlight: int = -1
         self.player_state = "idle"  # estado do player para o indicador da linha atual
         self.numbers = False
+        self.selected: set[int] = set()   # linhas marcadas na caixinha (seleção em lote)
         self.start = 0            # numeração começa em start+1 (RankList: coluna da direita)
         self.header_fn = None     # row -> str | None: cabeçalho de grupo desenhado acima da linha (fila)
         self.episode_fn = None    # Track -> (estado, texto, fração) para linhas de episódio
@@ -223,6 +224,7 @@ class TrackModel(QAbstractListModel):
     def set_tracks(self, tracks: list[Track]):
         self.beginResetModel()
         self.tracks = list(tracks)
+        self.selected = set()
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
@@ -289,7 +291,11 @@ class TrackDelegate(QStyledItemDelegate):
         b = self.BTN
         cy = r.top() + r.height() // 2
         right = r.right() - 8
-        z = {"more": QRect(right - b + 1, cy - b // 2, b, b)}
+        z = {}
+        if getattr(view, "selectable", False) and not getattr(model, "episode_fn", None):
+            z["select"] = QRect(right - b + 1, cy - b // 2, b, b)   # caixinha de seleção, no canto direito
+            right -= b + 2
+        z["more"] = QRect(right - b + 1, cy - b // 2, b, b)
         right -= b + 2
         if getattr(model, "episode_fn", None):
             if not current:
@@ -306,15 +312,17 @@ class TrackDelegate(QStyledItemDelegate):
                                                    icons_left - x0 - 8 - self._plays_w(t, r)):
             if target:
                 z[f"link:{target[0]}:{target[1]}"] = rect
-        if not current:  # na faixa que está tocando fica o equalizador; clicar ali segue o normal da lista
-            x = r.left() + 10
-            if getattr(model, "numbers", False):
-                if self.show_thumbs:
-                    z["play"] = QRect(x + 36, r.top() + (r.height() - self.THUMB) // 2, self.THUMB, self.THUMB)
-                else:
-                    z["play"] = QRect(x, r.top() + (r.height() - 26) // 2, 30, 26)
-            elif self.show_thumbs:
-                z["play"] = QRect(x, r.top() + (r.height() - self.THUMB) // 2, self.THUMB, self.THUMB)
+        # miniatura: ▶ nas outras faixas; na que está tocando, ⏸/▶ para pausar e continuar (funciona também
+        # com a seleção ativa, quando clicar na linha marca em vez de tocar)
+        name = "toggle" if current else "play"
+        x = r.left() + 10
+        if getattr(model, "numbers", False):
+            if self.show_thumbs:
+                z[name] = QRect(x + 36, r.top() + (r.height() - self.THUMB) // 2, self.THUMB, self.THUMB)
+            else:
+                z[name] = QRect(x, r.top() + (r.height() - 26) // 2, 30, 26)
+        elif self.show_thumbs:
+            z[name] = QRect(x, r.top() + (r.height() - self.THUMB) // 2, self.THUMB, self.THUMB)
         return z
 
     PLAYS_W = 160  # coluna "Tocou X vezes" (top músicas do artista, como no YouTube Music)
@@ -358,7 +366,7 @@ class TrackDelegate(QStyledItemDelegate):
             cx += w
         return out
 
-    def _paint_actions(self, p, z, t):
+    def _paint_actions(self, p, z, t, checked=False):
         """Ícones da direita no hover (no lugar da duração)."""
         names = {"like": "liked" if t.like == "LIKE" else "like",
                  "dislike": "disliked" if t.like == "DISLIKE" else "dislike", "more": "more"}
@@ -366,6 +374,30 @@ class TrackDelegate(QStyledItemDelegate):
             if key in z:
                 c = z[key].center()
                 p.drawPixmap(c.x() - 9, c.y() - 9, icon(name, 18).pixmap(18, 18))
+        if "select" in z:
+            self._paint_check(p, z["select"], checked)
+
+    @staticmethod
+    def _paint_check(p, rect, checked):
+        """Caixinha de seleção (18 px) no centro de `rect`: vazia, ou cheia com ✓ quando marcada."""
+        from .theme import theme
+        c = rect.center()
+        box = QRect(c.x() - 9, c.y() - 9, 18, 18)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if checked:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme().current.accent))
+            p.drawRoundedRect(box, 4, 4)
+            p.setPen(QPen(QColor("#1A150E"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                          Qt.PenJoinStyle.RoundJoin))
+            p.drawPolyline([QPoint(box.left() + 4, box.top() + 9), QPoint(box.left() + 8, box.top() + 13),
+                            QPoint(box.left() + 14, box.top() + 5)])
+        else:
+            p.setPen(QPen(QColor(255, 255, 255, 170), 1.6))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 4, 4)
+        p.restore()
 
     @staticmethod
     def _paint_play_over(p, rect, round_=7):
@@ -431,11 +463,12 @@ class TrackDelegate(QStyledItemDelegate):
             r.setTop(r.top() + self.HEADER)
         current = getattr(model, "highlight", -1) == index.row()
         hover = option.state & QStyle.StateFlag.State_MouseOver
-        if current or option.state & QStyle.StateFlag.State_Selected or hover:
+        chk = index.row() in getattr(model, "selected", ())
+        if current or chk or option.state & QStyle.StateFlag.State_Selected or hover:
             p.setPen(Qt.PenStyle.NoPen)
             hl = QColor(pal.accent)
             hl.setAlphaF(0.14)
-            p.setBrush(hl if current else QColor(255, 255, 255, 18))
+            p.setBrush(hl if (current or chk) else QColor(255, 255, 255, 18))
             p.drawRoundedRect(r.adjusted(2, 1, -2, -1), 10, 10)
         z = self.zones(option.rect, index) if hover else {}
         if getattr(model, "episode_fn", None):
@@ -484,7 +517,9 @@ class TrackDelegate(QStyledItemDelegate):
                 self._indicator(p, QRect(x + 12, ty + 12, 16, 16), model, pal)
             x += self.THUMB + 12
         dur_w = 56
-        text_w = r.right() - x - dur_w - 10
+        selecting = bool(getattr(model, "selected", None)) and getattr(self.view, "selectable", False)
+        sel_w = self.BTN + 2 if selecting else 0   # com seleção ativa, toda linha mostra a caixinha (e a duração recua)
+        text_w = r.right() - x - dur_w - 10 - sel_w
         icons_left = min((v.left() for k, v in z.items() if k in ("like", "dislike", "more")), default=None)
         if icons_left is not None:  # hover: os ícones ocupam o lugar da duração
             text_w = icons_left - x - 8
@@ -518,9 +553,12 @@ class TrackDelegate(QStyledItemDelegate):
                 p.setFont(f)
                 p.setPen(QColor(pal.text2))
         if icons_left is not None:
-            self._paint_actions(p, z, t)
+            self._paint_actions(p, z, t, checked=chk)
         else:
-            p.drawText(QRect(r.right() - dur_w - 10, r.top(), dur_w, r.height()),
+            if selecting:
+                self._paint_check(p, QRect(r.right() - 8 - self.BTN + 1, r.top() + (r.height() - self.BTN) // 2,
+                                           self.BTN, self.BTN), chk)
+            p.drawText(QRect(r.right() - sel_w - dur_w - 10, r.top(), dur_w, r.height()),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                        fmt_time(t.duration) if t.duration else "")
         p.restore()
@@ -538,6 +576,10 @@ class TrackDelegate(QStyledItemDelegate):
         from .theme import theme
         state = getattr(model, "player_state", "idle")
         color = QColor(theme().current.accent)
+        if state in ("playing", "paused") and getattr(self.view, "_hot", None) == (getattr(model, "highlight", -1), "toggle"):
+            c = rect.center()   # mouse na miniatura: o botão de pausar/continuar (em vez do equalizador)
+            p.drawPixmap(c.x() - 10, c.y() - 10, icon("pause" if state == "playing" else "play", 20).pixmap(20, 20))
+            return
         if state == "loading":
             motion.draw_arc(p, QRectF(rect), color, 2)
         else:
@@ -608,11 +650,15 @@ class TrackList(QListView):
     menu = Signal(int, QPoint)
     hovered = Signal(int)  # mouse parado 300 ms na linha: pré-carrega o áudio antes do clique
     action = Signal(int, str, QPoint)  # linha, "like" | "dislike" | "more", posição global do clique
+    selection_changed = Signal(int)    # quantas linhas estão marcadas na caixinha
 
     def __init__(self, parent=None, fit_content=True, numbers=False, thumbs=True, model_cls=TrackModel,
-                 actions=False, rating=False, links=None):
+                 actions=False, rating=False, links=None, selectable=False):
         super().__init__(parent)
         self.actions = actions    # botões no hover: ▶ na miniatura, 👍 👎 ⋮ na direita
+        self.selectable = selectable and actions   # caixinha de seleção (várias faixas de uma vez)
+        self._dbl = False
+        self._sel_press = False
         self.links = actions if links is None else links   # artista/álbum do subtítulo clicáveis
         self.rating = rating      # 👍 👎 só com login
         self._pressed = None      # (linha, zona) do clique em andamento
@@ -641,8 +687,36 @@ class TrackList(QListView):
     def tracks(self) -> list[Track]:
         return self.model_.tracks
 
+    # ---- seleção em lote
+    def toggle_select(self, row: int):
+        sel = self.model_.selected
+        if not self.selectable or not 0 <= row < self.model_.rowCount():
+            return
+        sel.symmetric_difference_update({row})
+        self.viewport().update()   # com seleção ativa todas as linhas mudam de layout (caixinha)
+        self.selection_changed.emit(len(sel))
+
+    def selected_tracks(self) -> list[Track]:
+        return [self.tracks[i] for i in sorted(self.model_.selected) if i < len(self.tracks)]
+
+    def clear_selection(self):
+        if self.model_.selected:
+            self.model_.selected.clear()
+            self.viewport().update()
+            self.selection_changed.emit(0)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape and self.model_.selected:
+            self.clear_selection()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
     def set_tracks(self, tracks):
+        had = bool(self.model_.selected)
         self.model_.set_tracks(tracks)
+        if had:
+            self.selection_changed.emit(0)
         if self.fit_content:  # linha de episódio é mais alta que a de música
             row = TrackDelegate.EP_ROW if getattr(self.model_, "episode_fn", None) else TrackDelegate.ROW
             self.setFixedHeight(max(1, len(tracks)) * row + 4)
@@ -689,6 +763,7 @@ class TrackList(QListView):
 
     def mousePressEvent(self, e):
         self._pressed = None
+        self._sel_press = bool(self.model_.selected)   # havia seleção ativa ao apertar (o duplo clique decide por isto)
         if (self.actions or self.links) and e.button() == Qt.MouseButton.LeftButton:
             row, zone = self._zone_at(e.position().toPoint())
             if zone:
@@ -705,8 +780,22 @@ class TrackList(QListView):
                 row, zone = pressed
                 if zone == "play":
                     self.play.emit(row)  # ▶: toca com um clique
+                elif zone == "select":
+                    self.toggle_select(row)
                 else:
                     self.action.emit(row, zone, self.viewport().mapToGlobal(pos))
+            e.accept()
+            return
+        if self._dbl and e.button() == Qt.MouseButton.LeftButton:
+            self._dbl = False   # o 2º soltar de um duplo clique não desfaz o 1º
+            e.accept()
+            return
+        if self.selectable and e.button() == Qt.MouseButton.LeftButton and (
+                self.model_.selected or e.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            # seleção ativa (ou Ctrl): clicar na linha marca/desmarca em vez de só realçar
+            idx = self.indexAt(e.position().toPoint())
+            if idx.isValid():
+                self.toggle_select(idx.row())
             e.accept()
             return
         super().mouseReleaseEvent(e)
@@ -714,6 +803,10 @@ class TrackList(QListView):
     def mouseDoubleClickEvent(self, e):
         if (self.actions or self.links) and self._zone_at(e.position().toPoint())[1]:
             e.accept()  # duplo clique num botão não toca a faixa
+            return
+        if self.selectable and (self.model_.selected or self._sel_press):
+            self._dbl = True
+            e.accept()  # com seleção ativa, duplo clique não toca (só marca)
             return
         super().mouseDoubleClickEvent(e)
 
@@ -730,7 +823,7 @@ class TrackList(QListView):
         """Link sob o mouse mudou: repinta a linha (sublinhado acompanha o cursor)."""
         self._mouse_pos = pos
         row, zone = self._zone_at(pos) if pos is not None else (-1, None)
-        hot = (row, zone) if zone and zone.startswith("link:") else None
+        hot = (row, zone) if zone and (zone.startswith("link:") or zone == "toggle") else None
         if hot != self._hot:
             for r in {h[0] for h in (hot, self._hot) if h}:
                 self.viewport().update(self.visualRect(self.model_.index(r)))

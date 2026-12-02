@@ -460,8 +460,9 @@ class BasePage(QScrollArea):
 
     def track_list(self, tracks: list[Track], mode: str = "list", numbers=False, thumbs=True) -> TrackList:
         """mode 'list': tocar a lista a partir da faixa; 'radio': tocar a faixa + rádio."""
-        tl = TrackList(numbers=numbers, thumbs=thumbs, actions=True, rating=self.ctx.logged_in)
+        tl = TrackList(numbers=numbers, thumbs=thumbs, actions=True, rating=self.ctx.logged_in, selectable=True)
         tl.set_tracks(tracks)
+        tl.selection_changed.connect(lambda _n, tl=tl: self.ctx.selection_changed(tl))
         tl.action.connect(lambda i, name, pos: self.track_action(tl, i, name, pos))
         if mode == "radio":
             tl.play.connect(lambda i: self.ctx.play_track(tl.tracks[i]))
@@ -480,6 +481,8 @@ class BasePage(QScrollArea):
         if name.startswith("link:"):  # nome do artista/álbum no subtítulo
             _, kind, ident = name.split(":", 2)
             self.ctx.navigate(kind, ident)
+        elif name == "toggle":  # miniatura da faixa que está tocando
+            self.ctx.ctl.toggle()
         elif name == "more":
             self.ctx.track_menu(t, pos, extra=self.menu_extra(tl, row))
         elif name == "like":
@@ -773,7 +776,8 @@ class RankList(QWidget):
         self.tracks = list(tracks)
         self.columns = []
         for start, part in ((0, tracks[:half]), (half, tracks[half:])):
-            tl = TrackList(numbers=True, actions=True, rating=page.ctx.logged_in)
+            tl = TrackList(numbers=True, actions=True, rating=page.ctx.logged_in, selectable=True)
+            tl.selection_changed.connect(lambda _n, tl=tl: page.ctx.selection_changed(tl))
             tl.model_.start = start
             tl.set_tracks(part)
             tl.action.connect(lambda i, name, pos, t=tl: page.track_action(t, i, name, pos))

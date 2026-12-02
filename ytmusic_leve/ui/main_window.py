@@ -4,7 +4,7 @@ import json
 import logging
 from collections import OrderedDict
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
                                QPushButton, QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
@@ -259,6 +259,15 @@ class MainWindow(QMainWindow):
         self.like_changed.connect(self._repaint_lists)  # 👍/👎 do hover das listas
         outer.addWidget(self.bar)
 
+        # ---- barra da seleção de faixas (caixinhas nas linhas)
+        from .selection_bar import SelectionBar
+        self.sel_bar = SelectionBar(self)
+        self._sel_list = None
+        self.sel_bar.queue.connect(lambda: self._sel_apply(self.add_to_queue))
+        self.sel_bar.next_.connect(lambda: self._sel_apply(self.play_next))
+        self.sel_bar.clear.connect(self._drop_selection)
+        self.sel_bar.save.connect(self._sel_save_menu)
+
         # ---- aviso flutuante
         self.toast_lbl = QLabel(self)
         self.toast_lbl.setObjectName("toast")
@@ -430,6 +439,7 @@ class MainWindow(QMainWindow):
         self._show(route)
 
     def _show(self, route, keep_np=False):
+        self._drop_selection()
         kind, args, kw = route
         cls = PAGES.get(kind)
         if cls is None:
@@ -1290,11 +1300,78 @@ class MainWindow(QMainWindow):
         n = p.get("count")
         return f"{n} itens" if n else (p.get("author") if isinstance(p.get("author"), str) else "") or ""
 
+    # ---- seleção em lote (caixinhas nas linhas da lista de faixas)
+    def selection_changed(self, tl):
+        """Uma lista mudou a seleção: mostra/some a barra de ações. Só uma lista tem seleção por vez."""
+        n = len(tl.model_.selected)
+        if n:
+            old = self._sel_list
+            if old is not None and old is not tl:
+                try:
+                    old.clear_selection()
+                except RuntimeError:
+                    pass
+            self._sel_list = tl
+            self.sel_bar.set_count(n, self.logged_in)
+            self._place_sel_bar()
+            self.sel_bar.show()
+            self.sel_bar.raise_()
+        elif self._sel_list is tl:
+            self._sel_list = None
+            self.sel_bar.hide()
+
+    def _drop_selection(self):
+        tl, self._sel_list = self._sel_list, None
+        self.sel_bar.hide()
+        if tl is not None:
+            try:
+                tl.clear_selection()
+            except RuntimeError:  # a página já foi fechada
+                pass
+
+    def _place_sel_bar(self):
+        self.sel_bar.adjustSize()
+        self.sel_bar.move((self.width() - self.sel_bar.width()) // 2, self.height() - self.bar.height() - 24
+                          - self.sel_bar.height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.sel_bar.isVisible():
+            self._place_sel_bar()
+
+    def _sel_tracks(self):
+        tl = self._sel_list
+        try:
+            return tl.selected_tracks() if tl is not None else []
+        except RuntimeError:
+            return []
+
+    def _sel_apply(self, fn):
+        tracks = self._sel_tracks()
+        if tracks:
+            fn(tracks)
+        self._drop_selection()
+
+    def _sel_save_menu(self, pos):
+        from .menus import StyledMenu
+        tracks = self._sel_tracks()
+        if not tracks:
+            return
+        m = StyledMenu(self)
+        self.fill_playlist_rows(m, tracks, done=lambda: self._drop_selection())
+        self.exec_menu(m, pos - QPoint(0, m.sizeHint().height()))
+        m.deleteLater()
+
     def add_playlist_submenu(self, menu, tracks):
         """"Salvar na playlist": cada playlist com a sua capa e o número de itens (como no YouTube Music)."""
         sub = menu.sub("save", "Salvar na playlist") if hasattr(menu, "sub") else menu.addMenu("Salvar na playlist")
+        self.fill_playlist_rows(sub, tracks)
+
+    def fill_playlist_rows(self, sub, tracks, done=None):
+        """Linhas "Nova playlist" + suas playlists (com capa) em `sub`. `done()` roda depois de salvar."""
         ids = [t.video_id for t in tracks]
-        new = lambda: self.create_playlist_dialog(ids)  # noqa: E731
+        many = len(ids) > 1
+        new = lambda: (self.create_playlist_dialog(ids), done() if done else None)  # noqa: E731
         if hasattr(sub, "row"):
             sub.row("Nova playlist", "Criar e salvar aqui", None, new, text="+ Nova playlist…", plus=True)
         else:
@@ -1303,7 +1380,9 @@ class MainWindow(QMainWindow):
             sub.addSeparator()
         for title, pid in self.my_playlists[:15]:
             def add(pid=pid, title=title):
-                self.act(self.api.add_to_playlist, pid, ids, ok_msg=f"Adicionada a “{title}”")
+                self.act(self.api.add_to_playlist, pid, ids,
+                         ok_msg=f"{len(ids)} faixas adicionadas a “{title}”" if many else f"Adicionada a “{title}”",
+                         on_done=(lambda _r: done()) if done else None)
             if hasattr(sub, "row"):
                 thumb, info = self.my_playlist_info.get(pid, (None, ""))
                 sub.row(title, info, thumb, add)
@@ -1589,6 +1668,8 @@ class MainWindow(QMainWindow):
     def _escape(self):
         if self.search_popup.isVisible():
             self.search_popup.hide()  # Esc fecha primeiro a caixa de sugestões
+        elif self._sel_list is not None:
+            self._drop_selection()  # depois, desmarca as faixas selecionadas
         elif self._np_full:
             self.set_np_fullscreen(False)  # Esc sai primeiro da tela cheia; outro Esc volta da tela
         elif self.now_playing_visible():
