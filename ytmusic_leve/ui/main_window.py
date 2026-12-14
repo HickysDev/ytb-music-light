@@ -960,11 +960,20 @@ class MainWindow(QMainWindow):
         low = label.lower()
         if low.startswith(("remover", "excluir", "apagar")):
             return "trash", True
+        if low.startswith("ignorar"):
+            return "close", False
         if low.startswith("editar"):
             return "settings", False
         if low.startswith("tocar"):
             return "play", False
         return None, False
+
+    def ignore_continuing(self, track):
+        """Tira o episódio do "Continuar ouvindo" e recarrega o Início sem ele."""
+        self.ctl.ignore_episode(track.video_id)
+        self.toast("Episódio removido de Continuar ouvindo")
+        if getattr(self.page, "route", (None,))[0] == "home":
+            self.navigate("home", replace=True)
 
     def track_menu(self, track, pos, extra=None, queue_ops=True):
         m = self._menu_for(track.title, track.artist_text + (f" · {track.album['name']}" if track.album and
@@ -1003,7 +1012,8 @@ class MainWindow(QMainWindow):
         if kind == "track":
             t = make_track(item)
             if t:
-                self.track_menu(t, pos)
+                extra = [("Ignorar em Continuar ouvindo", lambda: self.ignore_continuing(t))]                     if item.get("continuing") else None
+                self.track_menu(t, pos, extra=extra)
             return
         if kind not in ("album", "playlist", "artist", "podcast") or not _id:
             return

@@ -559,6 +559,11 @@ class Api:
                                                   else "VL" + playlist_id})
         return episodes_from_browse(raw, playlist_id)
 
+    def new_episodes(self) -> list[dict]:
+        """"Novos episódios" (RDPN): os lançamentos dos podcasts salvos, do mais recente ao mais antigo."""
+        res = self._authed(lambda yt: self._episodes_playlist("RDPN"))
+        return list((res or {}).get("tracks") or [])
+
     def watch(self, video_id: str | None = None, playlist_id: str | None = None,
               radio: bool = False, shuffle: bool = False, limit: int = 25):
         return self._yt().get_watch_playlist(videoId=video_id, playlistId=playlist_id,

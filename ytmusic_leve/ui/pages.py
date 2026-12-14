@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScroll
 
 from .. import images
 from ..models import (Track, artists_of, artists_text, best_thumb, item_kind, kind_label, make_track, parse_duration, release_kind, subtitle_of, tracks_from)
-from .widgets import Card, Carousel, ClickLabel, FilterBar, FlowLayout, TrackList, icon, placeholder
+from .widgets import Card, Carousel, ClickLabel, FilterBar, FlowLayout, ImageView, TrackList, icon, placeholder
 
 SEARCH_FILTERS = [
     (None, "Tudo"), ("songs", "Músicas"), ("videos", "Vídeos"), ("albums", "Álbuns"),
@@ -152,6 +152,127 @@ class ClampLabel(QLabel):
     def showEvent(self, e):
         super().showEvent(e)
         self._fit()
+
+
+class _PodcastLink(ClickLabel):
+    """Link que consome o clique: não deixa o quadradinho (que toca o episódio) receber."""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self._plain = text
+        self.setTextFormat(Qt.TextFormat.RichText)
+        self._show(False)
+
+    def _show(self, hot: bool):
+        import html
+        from .style import MUTED, TEXT
+        self.setText(f'<span style="color:{TEXT if hot else MUTED};'
+                     f'text-decoration:{"underline" if hot else "none"}">{html.escape(self._plain)}</span>')
+
+    def enterEvent(self, e):
+        self._show(True)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._show(False)
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e):
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        e.accept()
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
+
+class EpisodeTile(QFrame):
+    """Quadradinho de episódio: capa pequena + título + podcast • data • duração."""
+    clicked = Signal()
+    menu = Signal(QPoint)
+    podcast_clicked = Signal()
+    SIZE = 72
+
+    def __init__(self, title: str, sub: str, thumbs, podcast: str = ""):
+        super().__init__()
+        self.setObjectName("card")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(6, 6, 10, 6)
+        lay.setSpacing(10)
+        self.img = ImageView(self.SIZE, self.SIZE, radius=10)
+        self.img.load(best_thumb(thumbs, images.px(self.SIZE)))
+        lay.addWidget(self.img)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        t = QLabel(title)
+        t.setObjectName("cardtitle")
+        t.setWordWrap(True)
+        t.setToolTip(title)
+        t.setMaximumHeight(t.fontMetrics().lineSpacing() * 2 + 2)
+        s = QLabel(sub)
+        s.setObjectName("cardsub")
+        s.setToolTip(sub)
+        row = QHBoxLayout()
+        row.setSpacing(0)
+        if podcast:  # nome do podcast clicável: abre o perfil dele
+            pl = _PodcastLink(podcast)
+            pl.setObjectName("cardsub")
+            pl.setToolTip(f"Ir para o podcast {podcast}")
+            pl.clicked.connect(self.podcast_clicked)
+            row.addWidget(pl)
+        row.addWidget(s)
+        row.addStretch(1)
+        col.addStretch(1)
+        col.addWidget(t)
+        col.addLayout(row)
+        col.addStretch(1)
+        lay.addLayout(col, 1)
+        self.setFixedHeight(self.SIZE + 12)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
+
+    def contextMenuEvent(self, e):
+        self.menu.emit(e.globalPos())
+
+
+class EpisodeGrid(QWidget):
+    """Tiles de episódio em colunas: 2 lado a lado; 1 só em janela estreita."""
+    GAP = 8
+
+    def __init__(self, tiles: list[QWidget]):
+        super().__init__()
+        from PySide6.QtWidgets import QGridLayout
+        self.tiles = tiles
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(self.GAP)
+        self.cols = 0
+        self._place(2)
+
+    @staticmethod
+    def _cols_for(w: int) -> int:
+        return 2 if w >= 700 else 1
+
+    def _place(self, cols: int):
+        if cols == self.cols:
+            return
+        self.cols = cols
+        for t in self.tiles:
+            self.grid.removeWidget(t)
+        for i, t in enumerate(self.tiles):
+            self.grid.addWidget(t, i // cols, i % cols)
+        for c in range(2):
+            self.grid.setColumnStretch(c, 1 if c < cols else 0)
+        rows = -(-len(self.tiles) // cols)
+        self.setFixedHeight(rows * EpisodeTile.SIZE + rows * 12 + max(0, rows - 1) * self.GAP)
+
+    def resizeEvent(self, e):
+        self._place(self._cols_for(self.width()))
+        super().resizeEvent(e)
 
 
 class TwoColumns(QWidget):
@@ -394,6 +515,9 @@ class BasePage(QScrollArea):
         if episode:  # "Continuar ouvindo": onde parei (do YouTube; sem ele, o progresso salvo aqui)
             ptxt = item.get("progressText") if item.get("progress") else None  # sem progresso o texto é só a duração
             sub = " • ".join(x for x in (ptxt or item.get("date"), item.get("duration")) if x)
+            if item.get("newEpisode"):  # lançamento: qual podcast e quando saiu
+                pod = ", ".join(a["name"] for a in artists_of(item) if a.get("name"))
+                sub = " • ".join(x for x in (pod, item.get("date"), item.get("duration")) if x)
             progress = item.get("progress")
             dur = parse_duration(item.get("duration"))
             local = getattr(self.ctx.ctl, "ep_progress", {}).get(item.get("videoId") or "")
@@ -437,6 +561,24 @@ class BasePage(QScrollArea):
                 car.add(c)
                 n += 1
         return car if n else None
+
+    def episode_grid(self, items) -> QWidget | None:
+        tiles = []
+        for it in items or []:
+            if not it.get("videoId"):
+                continue
+            pod = ", ".join(a["name"] for a in artists_of(it) if a.get("name"))
+            pid = next((a["id"] for a in artists_of(it) if str(a.get("id") or "").startswith("MPSP")), None)
+            rest = " • ".join(x for x in (it.get("date"), it.get("duration")) if x)
+            if pid and pod:
+                t = EpisodeTile(it.get("title") or "", (" • " + rest) if rest else "", it.get("thumbnails") or [], pod)
+                t.podcast_clicked.connect(lambda pid=pid: self.ctx.navigate("podcast", pid))
+            else:
+                t = EpisodeTile(it.get("title") or "", " • ".join(x for x in (pod, rest) if x), it.get("thumbnails") or [])
+            t.clicked.connect(lambda it=it: self.ctx.open_item(it))
+            t.menu.connect(lambda pos, it=it: self.ctx.item_menu(it, pos))
+            tiles.append(t)
+        return EpisodeGrid(tiles) if tiles else None
 
     def _watch_video(self, item):
         """"Assistir": toca o vídeo e abre o Tocando agora já no modo Vídeo."""
@@ -830,10 +972,16 @@ class HomePage(BasePage):
                         meta[vid] = m
                 except Exception:  # noqa: BLE001 - sem rede/erro: tenta na próxima abertura
                     pass
-            return api.home(HOME_SECTIONS), meta
+            fresh = []
+            if self.ctx.logged_in and hasattr(api, "new_episodes"):
+                try:  # lançamentos dos podcasts salvos; se falhar, o Início abre sem essa seção
+                    fresh = api.new_episodes()
+                except Exception:  # noqa: BLE001
+                    fresh = []
+            return api.home(HOME_SECTIONS), meta, fresh
 
         def done(res):
-            home, meta = res
+            home, meta, fresh = res
             if hasattr(ctl, "update_episode_meta"):
                 fixed = ctl.update_episode_meta(meta)
                 cur = ctl.current.track if getattr(ctl, "current", None) else None
@@ -842,7 +990,7 @@ class HomePage(BasePage):
                               getattr(getattr(self.ctx, "now_playing", None), "sub", None)):
                         if w is not None:
                             w.set_track(cur)
-            self.build(home)
+            self.build(home, fresh)
         self.fetch(load, on_ok=done, cache=(("home", bool(self.ctx.logged_in), HOME_SECTIONS), "home"))
 
     def set_name(self, name):
@@ -850,6 +998,8 @@ class HomePage(BasePage):
 
     def _started(self, it) -> bool:
         """Episódio que eu de fato comecei (progresso do YouTube ou salvo aqui) e não terminei."""
+        if (it.get("videoId") or "") in getattr(self.ctx.ctl, "ep_ignored", ()):
+            return False
         p = it.get("progress") or 0
         local = getattr(self.ctx.ctl, "ep_progress", {}).get(it.get("videoId") or "")
         return (0 < p < 98) or bool(local)
@@ -876,15 +1026,36 @@ class HomePage(BasePage):
         sections[idx] = sec
         return sections
 
-    def build(self, sections):
+    NEW_EPISODES = 16
+
+    def _unheard(self, fresh):
+        """Lançamentos que ainda não ouvi: sem progresso (aqui ou no YouTube) e não marcados como ouvidos."""
+        ctl = self.ctx.ctl
+        seen = set(getattr(ctl, "ep_progress", {})) | set(getattr(ctl, "ep_done", ()))
+        out = [dict(e) for e in fresh or [] if isinstance(e, dict) and e.get("videoId") and e["videoId"] not in seen
+               and not e.get("progress")]
+        return out[:self.NEW_EPISODES]
+
+    def build(self, sections, fresh=None):
         sections = self._merge_local_episodes(sections)
+        new = self._unheard(fresh)
+        if new:  # logo depois do "Continuar ouvindo" (ou da primeira seção, sem ele)
+            at = next((i + 1 for i, s in enumerate(sections) if (s.get("title") or "") == "Continuar ouvindo"),
+                      min(1, len(sections)))
+            sections = list(sections)
+            sections.insert(at, {"title": "Novos episódios", "contents": new, "new_episodes": True})
 
         def step(sec):
             contents = sec.get("contents") or []
             eps = [c for c in contents if isinstance(c, dict)
                    and c.get("videoType") == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"]
+            if sec.get("new_episodes"):
+                grid = self.episode_grid(contents)
+                if grid:
+                    self.section(sec["title"], grid, more=lambda: self.ctx.navigate("playlist", "VLRDPN"))
+                return
             if contents and len(eps) == len(contents):  # "Continuar ouvindo": só o que comecei e não terminei
-                contents = [c for c in eps if self._started(c)]
+                contents = [dict(c, continuing=True) for c in eps if self._started(c)]
                 if not contents:
                     return
             title = sec.get("title") or ""

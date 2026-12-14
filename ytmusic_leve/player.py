@@ -306,6 +306,7 @@ class PlayerController(QObject):
         self._xfade_token = -1
         self.ep_progress: dict[str, int] = {}  # videoId do episódio -> posição (ms) onde parou
         self.ep_meta: dict[str, dict] = {}     # videoId -> Track.to_dict() (para listar os episódios começados)
+        self.ep_ignored: dict[str, int] = {}   # episódios que tirei do "Continuar ouvindo" (some até eu voltar a ouvir)
         self.ep_done: dict[str, int] = {}      # episódios ouvidos até o fim (ordem de inserção, limite 1000)
         self.origin = ""                       # "Tocando de …" no painel da fila
         self.origin_route: tuple[str, str] | None = None  # (tipo, id) da página de origem: o "Tocando de" vira link
@@ -1312,9 +1313,20 @@ class PlayerController(QObject):
         if cur is not None and cur.track.video_id == vid:  # título/capa/duração para o "Continuar ouvindo"
             self.ep_meta[vid] = cur.track.to_dict()
         self.ep_done.pop(vid, None)  # voltou a ouvir: não está mais "ouvido"
+        self.ep_ignored.pop(vid, None)
         if len(self.ep_progress) > 300:
             for k in list(self.ep_progress)[:50]:
                 self.ep_progress.pop(k, None)
+
+    def ignore_episode(self, vid: str):
+        """Tira o episódio do "Continuar ouvindo" (clique sem querer, ou já ouvido com o tempo errado)."""
+        self.ep_progress.pop(vid, None)
+        self.ep_meta.pop(vid, None)
+        self._mark_done(vid)
+        self.ep_ignored.pop(vid, None)
+        self.ep_ignored[vid] = 1
+        while len(self.ep_ignored) > 1000:
+            self.ep_ignored.pop(next(iter(self.ep_ignored)))
 
     def _mark_done(self, vid: str):
         self.ep_done.pop(vid, None)
@@ -1402,6 +1414,7 @@ class PlayerController(QObject):
             "ep_progress": dict(list(self.ep_progress.items())[-300:]),
             "ep_meta": {k: v for k, v in self.ep_meta.items() if k in self.ep_progress},
             "ep_done": list(self.ep_done)[-1000:],
+            "ep_ignored": list(self.ep_ignored)[-1000:],
             "user": [e.user for e in self.queue.entries[:500]],
             "origin": self.origin,
             "origin_route": list(self.origin_route) if self.origin_route else None,
@@ -1423,6 +1436,8 @@ class PlayerController(QObject):
             self.ep_meta = {str(k): v for k, v in meta.items() if isinstance(v, dict)} if isinstance(meta, dict) else {}
             done = snap.get("ep_done") or []
             self.ep_done = {str(v): 1 for v in done} if isinstance(done, list) else {}
+            ign = snap.get("ep_ignored") or []
+            self.ep_ignored = {str(v): 1 for v in ign} if isinstance(ign, list) else {}
             self.origin = str(snap.get("origin") or "")
             r = snap.get("origin_route")
             self.origin_route = (str(r[0]), str(r[1])) if isinstance(r, (list, tuple)) and len(r) == 2 else None
