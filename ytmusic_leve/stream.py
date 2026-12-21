@@ -172,6 +172,7 @@ class Resolver(QObject):
         self._running: dict[str, str] = {}   # worker -> video_id em extração agora
         self._stale: set = set()             # (worker, video_id) cujo resultado foi invalidado por force
         self._hover_vid: str | None = None   # pré-carga pedida pelo mouse parado numa faixa (no máx. 1 pendente)
+        self._rebuild: set[str] = set()       # workers cujo extrator deve ser recriado (link recusado)
         self._alt: dict[str, bool] = {}       # vid -> usar o cliente alternativo (recuperação)
         self._stop = threading.Event()
         self._threads = [
@@ -189,7 +190,7 @@ class Resolver(QObject):
             info = self._cache.get(video_id)
             return info if info and info.valid() else None
 
-    def request(self, video_id: str, force: bool = False, alt: bool = False):
+    def request(self, video_id: str, force: bool = False, alt: bool = False, rebuild: bool = False):
         """Pedido do usuário. Sempre resulta em exatamente um `resolved` para este id
         (do cache, do preload em andamento ou do worker user)."""
         if alt:
@@ -201,6 +202,8 @@ class Resolver(QObject):
                 self.resolved.emit(video_id, info, "", "cache")
                 return
         with self._lock:
+            if rebuild:
+                self._rebuild.update(("user", "preload"))  # yt-dlp de vida longa pode ficar velho: links 403
             if force:
                 self._cache.pop(video_id, None)
                 for w, v in self._running.items():
@@ -312,6 +315,9 @@ class Resolver(QObject):
             t0 = time.time()
             with self._lock:
                 alt = self._alt.pop(vid, False) if name == "user" else False
+                if name in self._rebuild:
+                    self._rebuild.discard(name)
+                    extract = None
             try:
                 if extract is None:
                     extract = self._factory(cache_name)

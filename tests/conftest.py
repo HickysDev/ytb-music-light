@@ -128,7 +128,7 @@ class FakeResolver(QObject):
         self.requests = []
         self.preloads = []
 
-    def request(self, vid, force=False, alt=False):
+    def request(self, vid, force=False, alt=False, rebuild=False):
         self.requests.append((vid, force))
         self.alts = getattr(self, "alts", []) + [alt]
 

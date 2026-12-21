@@ -50,6 +50,10 @@ class QtBackend(QObject):
         self.p = QMediaPlayer(self)
         self.out = QAudioOutput(self)
         self.p.setAudioOutput(self.out)
+        # o Qt fixa o dispositivo na criação: trocar a saída do Windows (TV -> headset) não era seguida
+        from PySide6.QtMultimedia import QMediaDevices
+        self._devs = QMediaDevices(self)
+        self._devs.audioOutputsChanged.connect(self._follow_default_output)
         self._vol_lin = 1.0   # volume do usuário já convertido para linear
         self._gain = 1.0      # normalização
         self._ramp = 1.0      # rampa do crossfade
@@ -81,7 +85,14 @@ class QtBackend(QObject):
             self.p.setSource(QUrl())  # o Qt não reabre a mesma fonte: sem isto, retomar uma live ficava mudo
         self.p.setSource(u)
 
+    def _follow_default_output(self):
+        from PySide6.QtMultimedia import QMediaDevices
+        d = QMediaDevices.defaultAudioOutput()
+        if not d.isNull() and self.out.device().id() != d.id():
+            self.out.setDevice(d)
+
     def play(self):
+        self._follow_default_output()
         self.p.play()
 
     def pause(self):
@@ -918,14 +929,14 @@ class PlayerController(QObject):
         if n >= 1:
             self.message.emit("O YouTube recusou o áudio; tentando de novo…")
         if delay <= 0:
-            self.resolver.request(vid, force=True, alt=alt)
+            self.resolver.request(vid, force=True, alt=alt, rebuild=True)
             return
         tok, gen = self.token, self._recover_gen
 
         def later():
             if (tok == self.token and gen == self._recover_gen and self._waiting_vid == vid
                     and self._source_vid is None):
-                self.resolver.request(vid, force=True, alt=alt)
+                self.resolver.request(vid, force=True, alt=alt, rebuild=True)
         QTimer.singleShot(delay, later)
 
     def _advance(self, auto: bool):
